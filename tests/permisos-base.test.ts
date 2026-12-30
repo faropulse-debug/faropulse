@@ -82,6 +82,17 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('Permisos en la bas
       expect(error?.code).toBe('42501')
     }, 15_000)
 
+    it('no lee ni escribe el registro de uso', async () => {
+      const db = clients[actor]
+      const results = await Promise.all([
+        db.from('usage_events').select('id').limit(1),
+        db.from('usage_weekly').select('semana').limit(1),
+        db.from('usage_events').insert({ user_id: randomUUID(), event: 'ingreso' }),
+        db.from('usage_events').delete().eq('id', -1),
+      ])
+      expect(results.map(r => r.error?.code)).toEqual(['42501', '42501', '42501', '42501'])
+    }, 15_000)
+
     // Sin hashes ni filas: aunque se ejecutara, no escribe nada.
     it('no ejecuta commit_upload', async () => {
       const { error } = await clients[actor].rpc('commit_upload', {
