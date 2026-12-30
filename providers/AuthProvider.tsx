@@ -8,6 +8,8 @@ import { logger } from '@/lib/logger'
 import type { AuthUser, Membership, Role } from '@/types/auth'
 
 const STORAGE_KEY    = 'faro_active_membership'
+/** One key per user, so people sharing a browser don't see each other's location. */
+const LAST_LOCATION_KEY = 'faro_last_location'
 const LOCATION_ERROR = 'No pudimos cargar tu local. Recargá la página.'
 const LOAD_ERROR     = 'No pudimos cargar tus locales. Revisá tu conexión y probá de nuevo.'
 const SESSION_ERROR  = 'No pudimos confirmar tu sesión. Probá de nuevo o volvé a ingresar.'
@@ -59,6 +61,16 @@ export function syncActiveCookies(active: Membership | null): boolean {
     && window.location.pathname.startsWith('/dashboard/')
 }
 
+function readLastMembership(userId: string, memberships: Membership[]): Membership | null {
+  const locationId = localStorage.getItem(`${LAST_LOCATION_KEY}:${userId}`)
+  return (locationId && memberships.find(m => m.location_id === locationId)) || null
+}
+
+// The query returns no particular order. The id breaks ties between equal names.
+function byLocationName(a: Membership, b: Membership): number {
+  return (a.location?.name ?? '').localeCompare(b.location?.name ?? '', 'es') || a.id.localeCompare(b.id)
+}
+
 // Pure async builder — cancellable via the `cancelled` ref in the effect.
 // Throws if any query fails: a failed query says nothing about the user's access,
 // so it must never be read as "no memberships".
@@ -73,7 +85,7 @@ async function buildUser(session: Session): Promise<{ user: AuthUser; error: str
       .single(),
     supabase
       .from('memberships')
-      .select('*, organization:organizations(id, name, slug, plan)')
+      .select('*, organization:organizations(id, name, slug, plan), location:locations(id, name)')
       .eq('user_id', session.user.id)
       .eq('is_active', true),
   ])
@@ -85,7 +97,8 @@ async function buildUser(session: Session): Promise<{ user: AuthUser; error: str
     throw new Error(`memberships query failed: ${membershipsResult.error?.message ?? 'no data'}`)
   }
 
-  const memberships = membershipsResult.data as Membership[]
+  const memberships = (membershipsResult.data as Membership[]).sort(byLocationName)
+  const lastMembership = readLastMembership(session.user.id, memberships)
 
   const storedId = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
   const activeMembership =
@@ -100,6 +113,7 @@ async function buildUser(session: Session): Promise<{ user: AuthUser; error: str
         profile: { ...profileResult.data, email: session.user.email ?? '' },
         memberships,
         activeMembership: null,
+        lastMembership,
       },
       error: LOCATION_ERROR,
     }
@@ -110,6 +124,7 @@ async function buildUser(session: Session): Promise<{ user: AuthUser; error: str
       profile: { ...profileResult.data, email: session.user.email ?? '' },
       memberships,
       activeMembership,
+      lastMembership,
     },
     error: null,
   }
@@ -233,15 +248,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return
         }
         const prev = userRef.current
+        let next = built
         if (prev?.activeMembership && !built.activeMembership) {
           Sentry.captureMessage('[AuthProvider] activeMembership dropped to null after auth event — keeping previous', {
             level: 'warning',
             extra: { event, userId: built.profile.id },
           })
-        } else {
-          userRef.current = built
-          setUser(built)
+          // The location on screen is kept; the suggestion follows the DB.
+          next = { ...prev, lastMembership: built.lastMembership }
         }
+        userRef.current = next
+        setUser(next)
         stopWaiting()
         setError(buildError)
         setStatus('ready')
@@ -327,7 +344,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!membership) return
     localStorage.setItem(STORAGE_KEY, membershipId)
     writeActiveCookies(membership)
-    const next = { ...user, activeMembership: membership }
+    if (membership.location_id) {
+      localStorage.setItem(`${LAST_LOCATION_KEY}:${user.profile.id}`, membership.location_id)
+    }
+    const next = {
+      ...user,
+      activeMembership: membership,
+      lastMembership: membership.location_id ? membership : user.lastMembership,
+    }
     userRef.current = next
     setUser(next)
   }
