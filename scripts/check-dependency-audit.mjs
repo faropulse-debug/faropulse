@@ -17,6 +17,10 @@
  * de verdad sobre un checkout descartable (el del job de CI) y se compara
  * el set de vulnerabilidades high/critical antes vs. después. Lo que
  * desapareció es lo que `npm audit fix` resuelve — eso es lo accionable.
+ *
+ * Si `npm audit` no pudo auditar (registry caído, sin lockfile), igual escribe
+ * un JSON, con `error` y sin `vulnerabilities`. Eso no es "cero
+ * vulnerabilidades": el check falla con exit 2, distinto del 1 de "accionable".
  */
 import { readFileSync } from 'node:fs'
 
@@ -26,9 +30,32 @@ if (!beforePath || !afterPath) {
   process.exit(2)
 }
 
+const isObject = v => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+function auditFailed(path, reason) {
+  console.error(`❌ La auditoría no se pudo evaluar (${path}): ${reason}`)
+  console.error('No significa que haya vulnerabilidades ni que no las haya. Revisá el paso `npm audit` y volvé a correr el check.')
+  process.exit(2)
+}
+
+function readAudit(path) {
+  let raw
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'))
+  } catch (err) {
+    auditFailed(path, `no se pudo leer como JSON (${err.message})`)
+  }
+  if (isObject(raw) && raw.error) {
+    auditFailed(path, `npm audit devolvió un error: ${raw.error.summary || raw.message || raw.error.code || 'sin detalle'}`)
+  }
+  if (!isObject(raw) || !isObject(raw.vulnerabilities) || !isObject(raw.metadata?.vulnerabilities)) {
+    auditFailed(path, 'el JSON no tiene el formato esperado de `npm audit --json`')
+  }
+  return raw
+}
+
 function highCritSet(path) {
-  const raw = JSON.parse(readFileSync(path, 'utf8'))
-  const vulns = Object.values(raw.vulnerabilities ?? {})
+  const vulns = Object.values(readAudit(path).vulnerabilities)
   return new Map(
     vulns
       .filter(v => v.severity === 'high' || v.severity === 'critical')
