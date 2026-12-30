@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
+import { ChevronRight, History, Store } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
-import type { Role } from '@/types/auth'
+import type { Membership, Role } from '@/types/auth'
 
 // BACKGROUND
 
@@ -84,18 +85,6 @@ function PanelIcon({ size = 40 }: { size?: number }) {
   )
 }
 
-function LocationIcon({ size = 36 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 40 40" fill="none">
-      <path d="M8 17.5h24v16H8v-16Z" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.22)" strokeWidth="1.4" />
-      <path d="M6 17.5 9.5 8h21L34 17.5H6Z" fill="rgba(245,130,10,0.16)" stroke="rgba(245,130,10,0.45)" strokeWidth="1.4" />
-      <path d="M12 17.5V22c0 1.8 1.4 3.2 3.2 3.2s3.2-1.4 3.2-3.2v-4.5" stroke="rgba(245,130,10,0.5)" strokeWidth="1.3" />
-      <path d="M21.6 17.5V22c0 1.8 1.4 3.2 3.2 3.2S28 23.8 28 22v-4.5" stroke="rgba(245,130,10,0.5)" strokeWidth="1.3" />
-      <rect x="14" y="27" width="12" height="6.5" rx="1.6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
-    </svg>
-  )
-}
-
 function UploadIcon({ size = 40 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" fill="none">
@@ -144,109 +133,42 @@ function Wordmark() {
 
 // CARDS
 
-interface LocationCardProps {
-  title: string
-  role: string
-  onClick: () => void
-  disabled?: boolean
+function locationName(membership: Membership) {
+  return membership.location?.name?.trim() || 'No configurado'
 }
 
-function LocationCard({ title, role, onClick, disabled }: LocationCardProps) {
+interface LocationCardProps {
+  membership: Membership
+  isLast: boolean
+  onClick: () => void
+}
+
+function LocationCard({ membership, isLast, onClick }: LocationCardProps) {
   return (
     <button
-      onClick={disabled ? undefined : onClick}
-      disabled={disabled}
-      style={{
-        width: '100%',
-        minHeight: '270px',
-        padding: '14px',
-        background: 'rgba(255,255,255,0.03)',
-        border: '1px solid rgba(255,255,255,0.07)',
-        borderRadius: '16px',
-        backdropFilter: 'blur(20px)',
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.4 : 1,
-        textAlign: 'left',
-        transition: 'transform 0.2s, border-color 0.2s, background 0.2s, box-shadow 0.2s',
-        outline: 'none',
-      }}
-      onMouseEnter={e => {
-        if (disabled) return
-        const el = e.currentTarget
-        el.style.transform = 'translateY(-4px)'
-        el.style.borderColor = 'rgba(245,130,10,0.36)'
-        el.style.background = 'rgba(255,255,255,0.055)'
-        el.style.boxShadow = '0 20px 60px rgba(0,0,0,0.38), 0 0 26px rgba(245,130,10,0.12)'
-      }}
-      onMouseLeave={e => {
-        if (disabled) return
-        const el = e.currentTarget
-        el.style.transform = 'translateY(0)'
-        el.style.borderColor = 'rgba(255,255,255,0.07)'
-        el.style.background = 'rgba(255,255,255,0.03)'
-        el.style.boxShadow = 'none'
-      }}
+      onClick={onClick}
+      className={`group flex w-full cursor-pointer items-center gap-4 rounded-2xl border p-5 text-left transition-colors hover:border-[#f5820a] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f5820a] sm:gap-5 sm:p-6 ${isLast
+        ? 'border-[#f5820a]/60 bg-[#f5820a]/[0.08]'
+        : 'border-white/15 bg-white/[0.04]'}`}
     >
-      <div style={{
-        position: 'relative',
-        height: '120px',
-        borderRadius: '12px',
-        overflow: 'hidden',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: '18px',
-        background: 'linear-gradient(135deg, rgba(245,130,10,0.18), rgba(100,160,240,0.08) 58%, rgba(255,255,255,0.04))',
-        border: '1px solid rgba(255,255,255,0.08)',
-      }}>
-        <div style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'radial-gradient(circle at 30% 20%, rgba(255,255,255,0.18), transparent 34%), radial-gradient(circle at 78% 70%, rgba(245,130,10,0.16), transparent 40%)',
-        }} />
-        <div style={{ position: 'relative', color: 'rgba(255,255,255,0.62)' }}>
-          <LocationIcon size={42} />
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '14px' }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{
-            fontFamily: 'var(--font-display)',
-            fontWeight: 700,
-            fontSize: '1rem',
-            letterSpacing: '0.04em',
-            color: 'rgba(255,255,255,0.88)',
-            marginBottom: '8px',
-            overflowWrap: 'anywhere',
-          }}>
-            {title}
-          </div>
-          <div style={{
-            fontFamily: 'var(--font-body)',
-            fontWeight: 300,
-            fontSize: '0.78rem',
-            color: 'rgba(255,255,255,0.34)',
-          }}>
-            Dirección no configurada
-          </div>
-        </div>
-
-        <span style={{
-          flexShrink: 0,
-          padding: '5px 8px',
-          borderRadius: '999px',
-          border: '1px solid rgba(245,130,10,0.22)',
-          background: 'rgba(245,130,10,0.08)',
-          fontFamily: 'var(--font-display)',
-          fontSize: '0.58rem',
-          letterSpacing: '0.14em',
-          textTransform: 'uppercase',
-          color: 'rgba(245,130,10,0.82)',
-        }}>
-          {role}
+      <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#f5820a]/10 text-[#ffa346]">
+        <Store aria-hidden size={26} strokeWidth={1.6} />
+      </span>
+      <span className="min-w-0 grow">
+        <span className="block text-lg font-semibold leading-tight wrap-anywhere sm:text-xl">
+          {locationName(membership)}
         </span>
-      </div>
+        <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span className="font-medium text-white/75">{membership.role.toUpperCase()}</span>
+          {isLast && (
+            <span className="inline-flex items-center gap-1.5 text-[#ffad59]">
+              <History aria-hidden size={15} />
+              Último usado
+            </span>
+          )}
+        </span>
+      </span>
+      <ChevronRight aria-hidden className="shrink-0 text-white/60 group-hover:text-[#ffa346]" size={20} />
     </button>
   )
 }
@@ -266,20 +188,17 @@ function RoleCard({ icon, title, description, accentColor, accentGlow, onClick, 
     <button
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
+      className="grid w-full grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1 p-4 min-[900px]:flex min-[900px]:flex-col min-[900px]:items-start min-[900px]:gap-5 min-[900px]:px-7 min-[900px]:py-8"
       style={{
         position: 'relative',
-        width: '100%',
-        maxWidth: '340px',
-        padding: '36px 32px',
         background: 'rgba(255,255,255,0.03)',
         border: '1px solid rgba(255,255,255,0.07)',
         borderRadius: '16px',
         backdropFilter: 'blur(20px)',
         cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.4 : 1,
+        opacity: disabled ? 0.65 : 1,
         textAlign: 'left',
         transition: 'transform 0.2s, border-color 0.2s, background 0.2s, box-shadow 0.2s',
-        outline: 'none',
       }}
       onMouseEnter={e => {
         if (disabled) return
@@ -306,27 +225,21 @@ function RoleCard({ icon, title, description, accentColor, accentGlow, onClick, 
       }} />
 
       {/* Icon */}
-      <div style={{ marginBottom: '24px' }}>{icon}</div>
+      <div className="row-span-3">{icon}</div>
 
       {/* Title */}
       <div style={{
         fontFamily: 'var(--font-display)',
         fontWeight: 700,
         fontSize: '1.05rem',
-        letterSpacing: '0.15em',
+        letterSpacing: '0.08em',
         textTransform: 'uppercase',
         color: accentColor,
-        marginBottom: '20px',
       }}>
         {title}
       </div>
 
-      {/* Divider */}
-      <div style={{
-        height: '1px',
-        background: 'rgba(255,255,255,0.07)',
-        marginBottom: '20px',
-      }} />
+      <div className="hidden h-px w-full bg-white/10 min-[900px]:block" />
 
       {/* Description */}
       <div style={{
@@ -334,14 +247,15 @@ function RoleCard({ icon, title, description, accentColor, accentGlow, onClick, 
         fontWeight: 300,
         fontSize: '0.82rem',
         lineHeight: 1.65,
-        color: 'rgba(255,255,255,0.5)',
+        color: 'rgba(255,255,255,0.75)',
       }}>
         {description}
       </div>
 
       {/* Action */}
       <div style={{
-        marginTop: '28px',
+        marginTop: 'auto',
+        paddingTop: '6px',
         display: 'flex',
         alignItems: 'center',
         gap: '8px',
@@ -350,7 +264,7 @@ function RoleCard({ icon, title, description, accentColor, accentGlow, onClick, 
         letterSpacing: '0.18em',
         textTransform: 'uppercase',
         color: accentColor,
-        opacity: 0.7,
+        fontWeight: 600,
       }}>
         {disabled ? (
           <>
@@ -490,8 +404,10 @@ export default function RoleSelectPage() {
   const [selectedMembershipId, setSelectedMembershipId] = useState<string | null>(null)
 
   const memberships = user?.memberships ?? []
-  const selectedMembership = memberships.find(m => m.id === selectedMembershipId) ?? null
-  const selectedLocalName = selectedMembership?.organization?.name ?? 'este local'
+  const singleLocation = memberships.length === 1
+  const selectedMembership = singleLocation
+    ? memberships[0]
+    : memberships.find(m => m.id === selectedMembershipId)
   const modules = MODULES
 
   function handleSelectMembership(membershipId: string) {
@@ -500,6 +416,8 @@ export default function RoleSelectPage() {
   }
 
   function handleSelectModule(href: string) {
+    // El paso directo también necesita la selección activa antes de navegar.
+    if (singleLocation) setActiveMembership(memberships[0].id)
     router.push(href)
   }
 
@@ -511,7 +429,7 @@ export default function RoleSelectPage() {
     }
   }
 
-  const firstName = user?.profile.full_name?.split(' ')[0] ?? user?.profile.email?.split('@')[0] ?? ''
+  const firstName = user?.profile.full_name?.trim().split(/\s+/)[0]
   const isModuleStep = Boolean(selectedMembership)
   // Without a loaded user there is no answer about access: never say "sin acceso".
   const isBlocked = !isLoading && !user
@@ -523,7 +441,7 @@ export default function RoleSelectPage() {
       <div style={{ position: 'relative', zIndex: 1, width: '100%', maxWidth: isModuleStep ? '1040px' : '960px', padding: '40px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
 
         {/* Logo */}
-        <div style={{ marginBottom: '48px' }}>
+        <div className="mb-7 sm:mb-12">
           <Wordmark />
         </div>
 
@@ -532,12 +450,13 @@ export default function RoleSelectPage() {
           <h1 style={{
             fontFamily: 'var(--font-display)',
             fontWeight: 600,
-            fontSize: '2rem',
+            fontSize: 'clamp(1.6rem, 6vw, 2rem)',
+            overflowWrap: 'anywhere',
             letterSpacing: '0.04em',
             color: 'rgba(255,255,255,0.88)',
             margin: 0,
           }}>
-            {isLoading ? 'Cargando...' : firstName ? `Bienvenido, ${firstName}` : 'Bienvenido'}
+            {isLoading ? 'Cargando...' : firstName && !firstName.includes('@') ? `Bienvenido, ${firstName}` : 'Bienvenido'}
           </h1>
         </div>
 
@@ -547,11 +466,11 @@ export default function RoleSelectPage() {
           fontSize: '1.25rem',
           letterSpacing: '0.03em',
           color: 'rgba(255,255,255,0.58)',
-          margin: '0 0 42px',
+          margin: '0 0 clamp(24px, 5vw, 42px)',
           textAlign: 'center',
           overflowWrap: 'anywhere',
         }}>
-          {isModuleStep ? `¿Qué querés hacer en ${selectedLocalName}?` : '¿En qué local querés trabajar?'}
+          {selectedMembership ? `¿Qué querés hacer en ${locationName(selectedMembership)}?` : '¿En qué local querés trabajar?'}
         </h2>
 
         {isLoading ? (
@@ -582,35 +501,16 @@ export default function RoleSelectPage() {
           </p>
         ) : isModuleStep ? (
           <>
-            <button
-              onClick={() => setSelectedMembershipId(null)}
-              style={{
-                alignSelf: 'flex-start',
-                marginBottom: '24px',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                fontFamily: 'var(--font-display)',
-                fontSize: '0.68rem',
-                letterSpacing: '0.16em',
-                textTransform: 'uppercase',
-                color: 'rgba(255,255,255,0.42)',
-                transition: 'color 0.2s',
-                padding: '8px 0',
-              }}
-              onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(245,130,10,0.82)' }}
-              onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.42)' }}
-            >
-              ← Volver
-            </button>
+            {!singleLocation && (
+              <button
+                onClick={() => setSelectedMembershipId(null)}
+                className="mb-4 cursor-pointer self-start py-2 text-sm text-white/70 hover:text-[#ffa346]"
+              >
+                ← Volver
+              </button>
+            )}
 
-            <div style={{
-              display: 'flex',
-              gap: '24px',
-              flexWrap: 'wrap',
-              justifyContent: 'center',
-              width: '100%',
-            }}>
+            <div className="grid w-full max-w-lg gap-3 min-[900px]:max-w-none min-[900px]:grid-cols-3 min-[900px]:gap-6">
               {modules.map(module => {
                 const hasAccess = canAccessModule(selectedMembership?.role, module.key)
 
@@ -630,20 +530,13 @@ export default function RoleSelectPage() {
             </div>
           </>
         ) : (
-          <div style={{
-            display: 'grid',
-            gap: '24px',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-            justifyContent: 'center',
-            width: '100%',
-          }}>
+          <div className="flex w-full max-w-xl flex-col gap-4">
             {memberships.map(m => (
               <LocationCard
                 key={m.id}
-                title={m.organization?.name ?? 'Mi local'}
-                role={m.role.toUpperCase()}
+                membership={m}
+                isLast={m.id === user?.lastMembership?.id}
                 onClick={() => handleSelectMembership(m.id)}
-                disabled={isLoading}
               />
             ))}
           </div>
@@ -652,21 +545,7 @@ export default function RoleSelectPage() {
         {/* Sign out */}
         {!isBlocked && <button
           onClick={handleSignOut}
-          style={{
-            marginTop: '52px',
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            fontFamily: 'var(--font-display)',
-            fontSize: '0.62rem',
-            letterSpacing: '0.18em',
-            textTransform: 'uppercase',
-            color: 'rgba(255,255,255,0.25)',
-            transition: 'color 0.2s',
-            padding: '8px 16px',
-          }}
-          onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.55)' }}
-          onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.25)' }}
+          className="mt-7 cursor-pointer px-4 py-2 text-sm text-white/60 transition-colors hover:text-white sm:mt-12"
         >
           Cerrar sesión
         </button>}
