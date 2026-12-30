@@ -59,6 +59,7 @@ describe('S2-16 · POST /api/usage', () => {
     ['detalle fuera de la lista', { event: 'pestana', location_id: 'l1', detail: '$ 1.000' }, 400],
     ['duración que no es entera', { event: 'primer_numero', location_id: 'l1', ms: 1.5 }, 400],
     ['duración fuera de rango', { event: 'primer_numero', location_id: 'l1', ms: MAX_FIRST_NUMBER_MS + 1 }, 400],
+    ['duración null', { event: 'primer_numero', location_id: 'l1', ms: null }, 400],
     ['duración ausente', { event: 'primer_numero', location_id: 'l1' }, 400],
     ['local ajeno', { event: 'local_elegido', location_id: 'ajeno' }, 403],
     ['body roto', '{', 400],
