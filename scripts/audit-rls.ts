@@ -29,10 +29,10 @@ const EXPECTED: Record<string, ExpectedTable> = {
   recipes:           { rls: true, policies: ['recipes_select'] },
   sales_documents:   { rls: true, policies: ['sales_documents_select'] },
   sales_items:       { rls: true, policies: ['members can select sales_items'] },
-  schema_migrations: { rls: true, policies: [] },
   stock_movements:   { rls: true, policies: ['stock_movements_select'] },
   upload_events:     { rls: true, policies: ['upload_events_select'] },
   uploads:           { rls: true, policies: ['uploads_select'] },
+  usage_events:      { rls: true, policies: [] },
   user_widget_config: { rls: true, policies: ['user_widget_config_delete', 'user_widget_config_insert', 'user_widget_config_select', 'user_widget_config_update'] },
 }
 
