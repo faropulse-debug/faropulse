@@ -230,99 +230,58 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
     expect(noAccessEl).not.toBeNull()
   })
 
-  it('variante B1: TOKEN_REFRESHED posterior a INITIAL_SESSION null también reproduce el flash indebido si user todavía no está cargado', async () => {
-    // Documenta variante de evento: si llega TOKEN_REFRESHED en vez de SIGNED_IN
-    setupSupabaseMock({
-      memberships: [
-        {
-          id: 'm1',
-          user_id: 'u1',
-          role: 'owner',
-          is_active: true,
-          location_id: 'loc-1',
-          organization: { id: 'org-1', name: 'Pizzería Demo', slug: 'demo', plan: 'pro' },
-        },
-      ],
-      membershipsDelay: 10,
+  async function sawNoAccessDuringSession(
+    event: 'TOKEN_REFRESHED' | 'SIGNED_IN',
+    membershipsDelay: number,
+  ) {
+    setupSupabaseMock({ membershipsDelay })
+
+    // Registramos cada actualización del DOM hasta que aparezca el local.
+    let sawNoAccess = false
+    const observer = new MutationObserver(() => {
+      if (queryByText(container, 'No tenés acceso a ningún local')) {
+        sawNoAccess = true
+      }
     })
+    observer.observe(container, { childList: true, characterData: true, subtree: true })
 
-    await act(async () => {
-      root.render(
-        <AuthProvider>
-          <RoleSelectPage />
-        </AuthProvider>,
-      )
-    })
+    try {
+      await act(async () => {
+        root.render(
+          <AuthProvider>
+            <RoleSelectPage />
+          </AuthProvider>,
+        )
+      })
 
-    let sawFalseNoAccess = false
+      await act(async () => {
+        authCallback!('INITIAL_SESSION', null)
+      })
 
-    await act(async () => {
-      authCallback!('INITIAL_SESSION', null)
-    })
+      const mockSession: any = {
+        user: { id: 'u1', email: 'owner@faropulse.test' },
+        access_token: event === 'TOKEN_REFRESHED' ? 'refreshed-jwt' : 'valid-jwt',
+      }
 
-    if (queryByText(container, 'No tenés acceso a ningún local')) {
-      sawFalseNoAccess = true
+      await act(async () => {
+        authCallback!(event, mockSession)
+      })
+
+      await findByText(container, 'Pizzería Demo')
+      return sawNoAccess
+    } finally {
+      observer.disconnect()
     }
+  }
 
-    const mockSession: any = {
-      user: { id: 'u1', email: 'owner@faropulse.test' },
-      access_token: 'refreshed-jwt',
-    }
-
-    await act(async () => {
-      authCallback!('TOKEN_REFRESHED', mockSession)
-    })
-
-    await findByText(container, 'Pizzería Demo')
-
-    // Verificamos que efectivamente se produjo el falso "sin acceso" intermedio
-    expect(sawFalseNoAccess).toBe(true)
+  // S2-0 — pasar B1 y B2 a it() cuando se resuelva.
+  it.fails('B1: nunca muestra "No tenés acceso a ningún local" con INITIAL_SESSION null seguido de TOKEN_REFRESHED', async () => {
+    const sawNoAccess = await sawNoAccessDuringSession('TOKEN_REFRESHED', 10)
+    expect(sawNoAccess).toBe(false)
   })
 
-  it('variante B2: query de memberships lenta incrementa la ventana de exposición del falso "sin acceso"', async () => {
-    // Documenta variante de timing: con latencia en la query de memberships
-    setupSupabaseMock({
-      memberships: [
-        {
-          id: 'm1',
-          user_id: 'u1',
-          role: 'owner',
-          is_active: true,
-          location_id: 'loc-1',
-          organization: { id: 'org-1', name: 'Pizzería Demo', slug: 'demo', plan: 'pro' },
-        },
-      ],
-      membershipsDelay: 50,
-    })
-
-    await act(async () => {
-      root.render(
-        <AuthProvider>
-          <RoleSelectPage />
-        </AuthProvider>,
-      )
-    })
-
-    await act(async () => {
-      authCallback!('INITIAL_SESSION', null)
-    })
-
-    const mockSession: any = {
-      user: { id: 'u1', email: 'owner@faropulse.test' },
-      access_token: 'valid-jwt',
-    }
-
-    // Disparamos SIGNED_IN pero no esperamos a que termine buildUser todavía
-    act(() => {
-      authCallback!('SIGNED_IN', mockSession)
-    })
-
-    // Mientras la query de memberships está en vuelo (50ms), el mensaje falso sigue visible
-    expect(queryByText(container, 'No tenés acceso a ningún local')).not.toBeNull()
-
-    // Cuando termina de resolver, finalmente aparece la card
-    const card = await findByText(container, 'Pizzería Demo')
-    expect(card).not.toBeNull()
-    expect(queryByText(container, 'No tenés acceso a ningún local')).toBeNull()
+  it.fails('B2: nunca muestra "No tenés acceso a ningún local" con INITIAL_SESSION null seguido de SIGNED_IN y carga lenta de memberships', async () => {
+    const sawNoAccess = await sawNoAccessDuringSession('SIGNED_IN', 50)
+    expect(sawNoAccess).toBe(false)
   })
 })
