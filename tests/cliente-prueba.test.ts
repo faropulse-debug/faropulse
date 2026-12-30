@@ -23,6 +23,17 @@ describe('Cliente de prueba', () => {
     for (const { sales } of data) expect(sales.documents.at(-1)!.fecha_caja).toBe('2026-12-29')
   })
 
+  it.each([
+    ['2027-01-01', '2025-12-01', '2026-10-01'],
+    ['2027-01-02', '2026-01-01', '2026-10-02'],
+    ['2027-03-01', '2026-02-01', '2026-12-01'],
+    ['2027-05-31', '2026-05-01', '2027-02-28'],
+  ])('el %s también cubre 13 y 3 meses', (today, start, surStart) => {
+    expect(data.map(d => firstDay(d.local, today))).toEqual([start, start, surStart])
+    const months = new Set(buildSales(centro.local, today).documents.map(d => d.fecha_caja.slice(0, 7)))
+    expect(months.size).toBe(13)
+  })
+
   it.each(data)('$local.name: cada ticket suma sus ítems y no hay repetidos', ({ sales }) => {
     const byTicket = new Map<string, number>()
     for (const i of sales.items) byTicket.set(i.numero_ticket, (byTicket.get(i.numero_ticket) ?? 0) + i.precio_total)
@@ -36,8 +47,14 @@ describe('Cliente de prueba', () => {
     for (const { sales, pnl } of [centro, norte]) {
       expect(pnl.map(m => m.periodo)).toEqual(Array.from({ length: 12 }, (_, i) => i === 0 ? '2025-12' : `2026-${String(i).padStart(2, '0')}`))
       for (const { periodo, inputs } of pnl) {
-        const total = sales.documents.filter(d => d.fecha_caja.startsWith(periodo)).reduce((s, d) => s + d.total, 0)
-        expect(inputs.ventas_salon + inputs.ventas_dely).toBeCloseTo(total, 0)
+        const month = sales.documents.filter(d => d.fecha_caja.startsWith(periodo))
+        const total = (docs: typeof month) => docs.reduce((s, d) => s + d.total, 0)
+        const apps = month.filter(d => d.tipo_zona === 'APLICACIONES'), salon = month.filter(d => d.tipo_zona !== 'APLICACIONES')
+        const pnlMonth = computePnL(inputs)
+        expect(pnlMonth.total_ventas).toBeCloseTo(total(month), 0)
+        expect(pnlMonth.pesos_x_ticket).toBeCloseTo(total(salon) / salon.length, 0)
+        expect(pnlMonth.pesos_x_pedido).toBeCloseTo(total(apps) / apps.length, 0)
+        expect(inputs.tickets_takeaway).toBe(month.filter(d => d.tipo_zona === 'MOSTRADOR').length)
       }
     }
   })

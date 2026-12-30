@@ -6,7 +6,8 @@
  *   node --env-file=.env.local --import tsx scripts/seed-cliente-prueba.ts --borrar
  *
  * Volver a correrlo reemplaza los datos y los lleva hasta ayer: no duplica. --borrar
- * elimina el cliente entero, con sus usuarios. Las dos cosas tocan solo sus tres locales.
+ * elimina el cliente entero, con sus usuarios. Las dos cosas tocan solo sus tres locales
+ * y las cuentas que creó este script, que llevan una marca en app_metadata.
  * Las claves quedan en .env.stg-test-users y nunca se imprimen.
  */
 import * as fs from 'node:fs'
@@ -70,17 +71,23 @@ async function clearLocal(locationId: string, extraTables: string[] = []) {
   }
 }
 
-/** Los ids son fijos: si alguno ya es de otro cliente, no se toca nada. */
-async function assertOwnIds() {
+/** Ids y correos son fijos: si algo ya es de otro, no se toca nada. */
+async function assertOwn() {
   const org = check(await db.from('organizations').select('slug').eq('id', ORG.id).maybeSingle(), 'Lectura de organizations')
   const locations = check(await db.from('locations').select('org_id').in('id', LOCALES.map(l => l.id)), 'Lectura de locations')
   if ((org && org.slug !== ORG.slug) || locations?.some(l => l.org_id !== ORG.id)) {
     throw new Error('Los ids del cliente de prueba pertenecen a otro cliente')
   }
+  for (const { email } of USUARIOS) await findUser(email)
 }
 
+/** La cuenta con ese correo, solo si la creó este script. */
 async function findUser(email: string): Promise<string | undefined> {
-  return check(await db.from('profiles').select('id').eq('email', email).maybeSingle(), 'Lectura de profiles')?.id
+  const id = check(await db.from('profiles').select('id').eq('email', email).maybeSingle(), 'Lectura de profiles')?.id
+  if (!id) return undefined
+  const { user } = check(await db.auth.admin.getUserById(id), `Lectura de ${email}`)
+  if (user?.app_metadata.fixture !== ORG.slug) throw new Error(`${email} ya existe y no la creó este script`)
+  return id
 }
 
 async function remove() {
@@ -109,7 +116,9 @@ async function seedUsers() {
     if (id) {
       check(await db.auth.admin.updateUserById(id, { password }), `Clave de ${user.email}`)
     } else {
-      const { user: created } = check(await db.auth.admin.createUser({ email: user.email, password, email_confirm: true }), `Alta de ${user.email}`)
+      const { user: created } = check(await db.auth.admin.createUser({
+        email: user.email, password, email_confirm: true, app_metadata: { fixture: ORG.slug },
+      }), `Alta de ${user.email}`)
       id = created!.id
     }
     for (const local of user.locales) {
@@ -144,6 +153,6 @@ async function seed() {
   console.log(`Usuarios: ${USUARIOS.map(u => u.email).join(', ')}. Claves en ${USERS_FILE}`)
 }
 
-assertOwnIds()
+assertOwn()
   .then(process.argv.includes('--borrar') ? remove : seed)
   .catch(err => { console.error('❌ ', err instanceof Error ? err.message : err); process.exit(1) })

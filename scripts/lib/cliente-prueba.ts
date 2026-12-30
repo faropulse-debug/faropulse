@@ -13,7 +13,7 @@ type Zone = 'SALON' | 'MOSTRADOR' | 'APLICACIONES'
 export interface Local {
   id: string
   name: string
-  /** Meses de historia. Con calendar, cuenta meses completos más el que está en curso. */
+  /** Meses de historia hasta ayer. Con calendar son meses calendario, desde el día 1. */
   months: number
   calendar: boolean
   ticketsPerDay: number
@@ -100,9 +100,14 @@ function random(seed: string) {
 /** Primer día con ventas. El último es siempre el día anterior a `today`. */
 export function firstDay(local: Local, today: string): string {
   const d = new Date(`${today}T00:00:00Z`)
-  return local.calendar
-    ? iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - local.months + 1, 1)))
-    : iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - local.months, d.getUTCDate())))
+  if (local.calendar) {
+    const last = new Date(d.getTime() - DAY)
+    return iso(new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - local.months + 1, 1)))
+  }
+  // Si el mes de destino es más corto, su último día.
+  const [year, month] = [d.getUTCFullYear(), d.getUTCMonth() - local.months]
+  const lastOfMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return iso(new Date(Date.UTC(year, month, Math.min(d.getUTCDate(), lastOfMonth))))
 }
 
 function chooseLines(zone: Zone, diners: number, night: boolean, rnd: () => number) {
@@ -221,8 +226,10 @@ export function buildPnl(local: Local, sales: { documents: Documento[]; items: I
     return {
       periodo, prices: (1 + INFLATION) ** index,
       gross: sales.items.filter(i => i.fecha_caja.startsWith(periodo)).reduce((s, i) => s + i.cantidad * i.precio_unitario, 0),
+      // El P&L no tiene ventas de mostrador: van dentro de salón, y sus tickets también.
+      // tickets_takeaway dice cuántos de esos son de mostrador.
       ventas_salon: sum(of('SALON', 'MOSTRADOR')), ventas_dely: sum(of('APLICACIONES')),
-      tickets_salon: of('SALON').length, tickets_takeaway: of('MOSTRADOR').length, tickets_dely: of('APLICACIONES').length,
+      tickets_salon: of('SALON', 'MOSTRADOR').length, tickets_takeaway: of('MOSTRADOR').length, tickets_dely: of('APLICACIONES').length,
     }
   })
   // Los gastos fijos siguen a los precios, no a las ventas: quien vende más, gana más.
