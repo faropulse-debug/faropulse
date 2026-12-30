@@ -19,7 +19,8 @@ const PROFILE = { data: { id: 'u1', full_name: 'Ana Prueba' }, error: null }
 const LOCALES = {
   data: [{
     id: 'm1', user_id: 'u1', org_id: 'o1', location_id: 'l1', role: 'owner', is_active: true,
-    organization: { id: 'o1', name: 'Local Uno', slug: 'uno', plan: 'pro' },
+    organization: { id: 'o1', name: 'Grupo Demo', slug: 'uno', plan: 'pro' },
+    location: { id: 'l1', name: 'Local Uno' },
   }],
   error: null,
 }
