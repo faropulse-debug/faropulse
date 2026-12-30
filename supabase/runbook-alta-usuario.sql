@@ -52,8 +52,8 @@ WHERE p.id = '<USER_UID_AQUI>';
 -- igual. Esto NO cambió.
 --
 -- lib/api-auth.ts + lib/authz.ts (requireMembership + WRITE_ROLES): esto SÍ
--- cambió. Las 6 rutas mutantes (upload/sales, upload/items,
--- upload/[contract_id], upload/cucinago, upload/financial, pnl) ahora pasan
+-- cambió. Las 5 rutas mutantes (upload/sales, upload/items,
+-- upload/[contract_id], upload/cucinago, pnl) ahora pasan
 -- opts.roles: WRITE_ROLES = ['owner', 'super_admin']. Un 'manager' YA NO
 -- puede subir archivos ni escribir P&L — 403 Forbidden. La única ruta que
 -- sigue sin gate de role es reconcile/cucinago (verificada read-only:
