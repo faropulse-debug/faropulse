@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, Suspense }            from 'react'
+import { useEffect, useState, Suspense } from 'react'
 import Link                              from 'next/link'
 import { useSearchParams }               from 'next/navigation'
 import { useAuth }                       from '@/hooks/useAuth'
@@ -11,6 +11,7 @@ import { DashboardHeader }               from '@/components/dashboard/DashboardH
 import { WidgetError }                   from '@/src/components/widgets'
 import { CUCINAGO_INTEGRATION_ENABLED }  from '@/lib/feature-flags'
 import { WRITE_ROLES }                   from '@/lib/authz'
+import { trackUsage } from '@/lib/usage'
 import {
   getEnabledWidgets,
   type WidgetCategory,
@@ -115,6 +116,13 @@ function OwnerDashboardV2Inner() {
   const requestedTab = visibleTabs.find(t => t.key === activeTab) ?? null
   const currentTab   = requestedTab ?? visibleTabs[0] ?? null
   const hasTabAccess = !!currentTab
+
+  const currentKey = currentTab?.key
+  useEffect(() => {
+    if (isLoading || !role || !locationId) return
+    if (currentKey) trackUsage('pestana', { locationId, detail: currentKey })
+    else trackUsage('sin_acceso', { locationId, detail: 'seccion' })
+  }, [isLoading, role, locationId, currentKey])
 
   if (isLoading && !isDev) {
     return (

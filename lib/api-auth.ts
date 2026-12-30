@@ -5,8 +5,7 @@ import type { NextRequest }   from 'next/server'
 import type { Role }          from '@/types/auth'
 
 /**
- * Validates that the caller has an authenticated session AND an active
- * membership in the specified location.
+ * Validates that the caller has an authenticated session.
  *
  * Accepts credentials via:
  *   1. Supabase session cookie (standard browser fetch, same-origin)
@@ -15,23 +14,11 @@ import type { Role }          from '@/types/auth'
  * In both cases the JWT is validated via supabase.auth.getUser() which hits
  * the Supabase Auth API — it is NOT a local decode and respects token revocation.
  *
- * Pass `opts.roles` to additionally require the membership's role to be in
- * that list (see lib/authz.ts WRITE_ROLES for the write-route gate) — omit it
- * for routes where any active membership is sufficient.
- *
  * Returns { userId } on success, or a ready-to-return Response on failure.
  */
-export async function requireMembership(
-  req: NextRequest,
-  locationId: string,
-  opts?: { roles?: readonly Role[] },
-): Promise<{ userId: string } | Response> {
-  const url     = process.env.NEXT_PUBLIC_SUPABASE_URL!
-  const anon    = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  const svcKey  = process.env.SUPABASE_SERVICE_ROLE_KEY!
-
-  // ── Step 1: authenticate ─────────────────────────────────────────────────────
-  let userId: string | undefined
+export async function requireUser(req: NextRequest): Promise<{ userId: string } | Response> {
+  const url  = process.env.NEXT_PUBLIC_SUPABASE_URL!
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
   const authHeader = req.headers.get('authorization') ?? ''
 
@@ -43,7 +30,7 @@ export async function requireMembership(
     if (error || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    userId = user.id
+    return { userId: user.id }
   } else {
     // Cookie path: standard browser session managed by @supabase/ssr.
     const supabase = createServerClient(url, anon, {
@@ -56,10 +43,31 @@ export async function requireMembership(
     if (error || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    userId = user.id
+    return { userId: user.id }
   }
+}
 
-  const svc = createClient(url, svcKey)
+/**
+ * Validates that the caller has an authenticated session (see requireUser) AND an
+ * active membership in the specified location.
+ *
+ * Pass `opts.roles` to additionally require the membership's role to be in
+ * that list (see lib/authz.ts WRITE_ROLES for the write-route gate) — omit it
+ * for routes where any active membership is sufficient.
+ *
+ * Returns { userId } on success, or a ready-to-return Response on failure.
+ */
+export async function requireMembership(
+  req: NextRequest,
+  locationId: string,
+  opts?: { roles?: readonly Role[] },
+): Promise<{ userId: string } | Response> {
+  // ── Step 1: authenticate ─────────────────────────────────────────────────────
+  const auth = await requireUser(req)
+  if (auth instanceof Response) return auth
+  const { userId } = auth
+
+  const svc = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
 
   // ── Step 2: verify active membership for this location ──────────────────────
   // memberships.location_id is now populated directly — no need to bridge
