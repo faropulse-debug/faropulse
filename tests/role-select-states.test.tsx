@@ -186,6 +186,58 @@ describe('/role-select: estados de sesión', () => {
     expect(text()).toContain('Local Uno')
   })
 
+  it('Reintentar descarta la respuesta de la consulta anterior', async () => {
+    let respondOld!: (value: unknown) => void
+    let respondSession!: (value: unknown) => void
+    memberships = () => new Promise(resolve => { respondOld = resolve })
+    await send('INITIAL_SESSION', SESSION)
+    await flush(8_000)
+    getSession.mockImplementation(() => new Promise(resolve => { respondSession = resolve }))
+    await click('Reintentar')
+    respondOld(NONE)
+    await flush()
+    expect(text()).toContain('Cargando locales...')
+    memberships = answer(LOCALES)
+    respondSession({ data: { session: SESSION } })
+    await flush()
+    expect(text()).toContain('Local Uno')
+    expect(sawNoAccess).toBe(false)
+  })
+
+  it('una respuesta vieja con 0 locales no reemplaza el error de una más nueva', async () => {
+    let respondOld!: (value: unknown) => void
+    memberships = () => new Promise(resolve => { respondOld = resolve })
+    await send('INITIAL_SESSION', SESSION)
+    memberships = answer(FAILED)
+    await send('SIGNED_IN', SESSION)
+    respondOld(NONE)
+    await flush()
+    expectError('No pudimos cargar tus locales')
+  })
+
+  it('SIGNED_IN repetidos no estiran el plazo de 8 s', async () => {
+    memberships = never
+    await send('INITIAL_SESSION', SESSION)
+    await flush(6_000)
+    await send('SIGNED_IN', SESSION)
+    await flush(1_999)
+    expect(text()).toContain('Cargando locales...')
+    await flush(1)
+    expectError('No pudimos cargar tus locales')
+  })
+
+  it('si la sesión se cierra durante Reintentar, queda cerrada', async () => {
+    let respondSession!: (value: unknown) => void
+    memberships = answer(FAILED)
+    await send('INITIAL_SESSION', SESSION)
+    getSession.mockImplementation(() => new Promise(resolve => { respondSession = resolve }))
+    await click('Reintentar')
+    await send('SIGNED_OUT', null)
+    respondSession({ data: { session: null } })
+    await flush()
+    expect(text()).toContain('Tu sesión se cerró.')
+  })
+
   it('con locales en pantalla, un refresco que falla no los saca', async () => {
     await send('INITIAL_SESSION', SESSION)
     memberships = answer(FAILED)

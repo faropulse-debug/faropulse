@@ -156,8 +156,8 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 // Guarantees:
 //   • 'ready' only after both queries succeeded, so "ready with 0 memberships" is
 //     the only state that means "no access"
-//   • 'loading' and 'resolving' last at most RESOLVE_TIMEOUT_MS, then 'error'. A late
-//     answer still lands and moves the state to 'ready'
+//   • 'loading' and 'resolving' last at most RESOLVE_TIMEOUT_MS each, then 'error'.
+//     A late answer still lands, unless a retry or a newer answer came first
 //   • Null session on any event other than SIGNED_OUT / INITIAL_SESSION is treated as
 //     transient and never clears a valid user already in state
 //   • With a user loaded, later events refresh in the background: a failure there
@@ -176,17 +176,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false
     let lastCallId = 0      // newest buildUser call
-    let lastAppliedId = 0   // newest call whose result is on screen
+    let settledId = 0       // answers from calls older than this one are dropped
     let watchdog: ReturnType<typeof setTimeout> | undefined
+    let waitingFor: 'loading' | 'resolving' | null = null
+
+    function stopWaiting() {
+      clearTimeout(watchdog)
+      waitingFor = null
+    }
 
     function fail(message: string) {
-      clearTimeout(watchdog)
+      stopWaiting()
       setError(message)
       setStatus('error')
     }
 
+    // Repeated events (Supabase re-emits SIGNED_IN on tab focus) keep the running
+    // deadline: only a new stage or a retry gets a new one.
     function wait(next: 'loading' | 'resolving', timeoutMessage: string) {
+      if (waitingFor === next) return
       clearTimeout(watchdog)
+      waitingFor = next
       setError(null)
       setStatus(next)
       watchdog = setTimeout(() => {
@@ -210,11 +220,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           logger.error('[AuthProvider]', err instanceof Error ? err.message : err)
           // A newer call decides, and a user already on screen stays there.
-          if (!cancelled && callId === lastCallId && !userRef.current) fail(LOAD_ERROR)
+          if (cancelled || callId !== lastCallId) return
+          settledId = callId
+          if (!userRef.current) fail(LOAD_ERROR)
           return
         }
-        if (cancelled || callId < lastAppliedId) return
-        lastAppliedId = callId
+        if (cancelled || callId < settledId) return
+        settledId = callId
 
         if (syncActiveCookies(built.activeMembership)) {
           window.location.reload()
@@ -230,7 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           userRef.current = built
           setUser(built)
         }
-        clearTimeout(watchdog)
+        stopWaiting()
         setError(buildError)
         setStatus('ready')
       })
@@ -238,14 +250,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     retryRef.current = () => {
       if (userRef.current) return
+      const attempt = settledId = ++lastCallId // drops every answer asked before the click
+      stopWaiting()
       wait('loading', LOAD_ERROR)
       getSupabase().auth.getSession()
         .then(({ data }: { data: { session: Session | null } }) => {
-          if (cancelled || userRef.current) return
+          if (cancelled || attempt !== lastCallId) return // a newer event took over
           if (data.session) load(data.session, 'RETRY')
           else fail(SESSION_ERROR)
         })
-        .catch(() => { if (!cancelled && !userRef.current) fail(SESSION_ERROR) })
+        .catch(() => { if (!cancelled && attempt === lastCallId) fail(SESSION_ERROR) })
     }
 
     // Covers INITIAL_SESSION never arriving. The initial status is already 'loading'.
@@ -263,8 +277,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logger.debug('[AuthProvider]', event, session ? 'session OK' : 'session null')
 
         if (event === 'SIGNED_OUT') {
-          lastAppliedId = ++lastCallId // drops any answer still in flight
-          clearTimeout(watchdog)
+          settledId = ++lastCallId // drops any answer still in flight
+          stopWaiting()
           userRef.current = null
           setUser(null)
           setError(null)
