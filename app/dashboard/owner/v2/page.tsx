@@ -1,15 +1,16 @@
 'use client'
 
-import { useState, Suspense }            from 'react'
+import { useEffect, useRef, useState, Suspense } from 'react'
 import Link                              from 'next/link'
 import { useSearchParams }               from 'next/navigation'
 import { useAuth }                       from '@/hooks/useAuth'
 import type { Role }                     from '@/types/auth'
 import { DashboardFiltersProvider }      from '@/src/context/dashboard-filters'
-import { DashboardDataProvider }         from '@/providers/DashboardDataProvider'
+import { DashboardDataProvider, useDashboardDataCtx } from '@/providers/DashboardDataProvider'
 import { WidgetError }                   from '@/src/components/widgets'
 import { CUCINAGO_INTEGRATION_ENABLED }  from '@/lib/feature-flags'
 import { WRITE_ROLES }                   from '@/lib/authz'
+import { hasFigure, trackFirstNumber, trackUsage } from '@/lib/usage'
 import {
   getEnabledWidgets,
   type WidgetCategory,
@@ -65,6 +66,23 @@ function WidgetSlot({ widget, locationId }: { widget: WidgetConfig; locationId: 
 
 function TabContent({ categories, locationId }: { categories: WidgetCategory[]; locationId: string }) {
   const widgets = getEnabledWidgets().filter(w => categories.includes(w.category))
+  const gridRef = useRef<HTMLDivElement>(null)
+  const { isLoading: isDataLoading } = useDashboardDataCtx()
+
+  useEffect(() => {
+    // Mientras carga, algunos widgets dibujan valores provisorios: no cuentan.
+    const grid = gridRef.current
+    if (!grid || isDataLoading) return
+    const check = () => {
+      if (!hasFigure(grid.innerText)) return
+      observer.disconnect()
+      trackFirstNumber(locationId)
+    }
+    const observer = new MutationObserver(check)
+    observer.observe(grid, { childList: true, subtree: true, characterData: true })
+    check()
+    return () => observer.disconnect()
+  }, [locationId, isDataLoading])
 
   if (widgets.length === 0) {
     return (
@@ -79,7 +97,7 @@ function TabContent({ categories, locationId }: { categories: WidgetCategory[]; 
   }
 
   return (
-    <div style={{
+    <div ref={gridRef} style={{
       display:             'grid',
       gridTemplateColumns: 'repeat(12, 1fr)',
       gap:                 '16px',
@@ -115,6 +133,13 @@ function OwnerDashboardV2Inner() {
   const requestedTab = visibleTabs.find(t => t.key === activeTab) ?? null
   const currentTab   = requestedTab ?? visibleTabs[0] ?? null
   const hasTabAccess = !!currentTab
+
+  const currentKey = currentTab?.key
+  useEffect(() => {
+    if (isLoading || !role || !locationId) return
+    if (currentKey) trackUsage('pestana', { locationId, detail: currentKey })
+    else trackUsage('sin_acceso', { locationId, detail: 'seccion' })
+  }, [isLoading, role, locationId, currentKey])
 
   if (isLoading && !isDev) {
     return (

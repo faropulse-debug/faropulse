@@ -3,6 +3,7 @@
 import { useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase'
+import { trackLogin } from '@/lib/usage'
 import { Eye, EyeOff, Bell, BarChart2, Compass, Globe, Linkedin, Instagram, X, ArrowRight } from 'lucide-react'
 
 // ─── BOKEH & PARTICLE DATA ────────────────────────────────────────────────────
@@ -368,6 +369,7 @@ function LoginFormInner() {
         setLoading(false)
         return
       }
+      trackLogin()
       const list = memberships ?? []
       const { getRedirectPath } = await import('@/lib/redirectAfterLogin')
       router.push(getRedirectPath(list))

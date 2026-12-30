@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronRight, History, Store } from 'lucide-react'
+import { trackUsage } from '@/lib/usage'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
 import type { Membership, Role } from '@/types/auth'
@@ -410,14 +411,24 @@ export default function RoleSelectPage() {
     : memberships.find(m => m.id === selectedMembershipId)
   const modules = MODULES
 
-  function handleSelectMembership(membershipId: string) {
+  const hasNoLocations = status === 'ready' && user?.memberships.length === 0
+  useEffect(() => {
+    if (hasNoLocations) trackUsage('sin_acceso', { detail: 'sin_locales' })
+  }, [hasNoLocations])
+
+  function activate(membershipId: string) {
     setActiveMembership(membershipId)
+    trackUsage('local_elegido', { locationId: memberships.find(m => m.id === membershipId)?.location_id })
+  }
+
+  function handleSelectMembership(membershipId: string) {
+    activate(membershipId)
     setSelectedMembershipId(membershipId)
   }
 
   function handleSelectModule(href: string) {
     // El paso directo también necesita la selección activa antes de navegar.
-    if (singleLocation) setActiveMembership(memberships[0].id)
+    if (singleLocation) activate(memberships[0].id)
     router.push(href)
   }
 

@@ -1,0 +1,76 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient }              from '@supabase/supabase-js'
+import { requireUser }               from '@/lib/api-auth'
+import { logger }                    from '@/lib/logger'
+import {
+  LOCATION_EVENTS,
+  MAX_FIRST_NUMBER_MS,
+  USAGE_EVENTS,
+  type UsageEvent,
+} from '@/lib/usage-events'
+
+/**
+ * Registro de uso (S2-16). El usuario sale de la sesión, y el rol y el local de sus
+ * memberships activas: del navegador solo se acepta qué pasó.
+ */
+export async function POST(req: NextRequest) {
+  const auth = await requireUser(req)
+  if (auth instanceof Response) return auth
+
+  let body: { event?: unknown; location_id?: unknown; detail?: unknown; ms?: unknown } | null
+  try {
+    body = await req.json()
+  } catch {
+    body = null
+  }
+
+  const event = body?.event
+  if (typeof event !== 'string' || !Object.hasOwn(USAGE_EVENTS, event)) {
+    return NextResponse.json({ error: 'Evento desconocido' }, { status: 400 })
+  }
+
+  const details: readonly string[] = USAGE_EVENTS[event as UsageEvent]
+  const detail = details.length > 0 ? details.find(d => d === body?.detail) : null
+  if (detail === undefined) {
+    return NextResponse.json({ error: 'Detalle desconocido' }, { status: 400 })
+  }
+
+  const ms = event === 'primer_numero' ? body?.ms : null
+  if (ms !== null && !(Number.isInteger(ms) && (ms as number) >= 0 && (ms as number) <= MAX_FIRST_NUMBER_MS)) {
+    return NextResponse.json({ error: 'Duración inválida' }, { status: 400 })
+  }
+
+  try {
+    const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+    const { data: memberships, error: readError } = await db
+      .from('memberships')
+      .select('role, location_id')
+      .eq('user_id', auth.userId)
+      .eq('is_active', true)
+    if (readError) throw new Error(readError.message)
+
+    // Sin local en el pedido, vale el único que tenga.
+    const membership = body?.location_id
+      ? memberships.find(m => m.location_id === body.location_id)
+      : memberships.length === 1 ? memberships[0] : undefined
+
+    if (!membership?.location_id && LOCATION_EVENTS.includes(event as UsageEvent)) {
+      return NextResponse.json({ error: 'Forbidden: no active membership for this location' }, { status: 403 })
+    }
+
+    const { error } = await db.from('usage_events').insert({
+      user_id:     auth.userId,
+      role:        membership?.role ?? null,
+      location_id: membership?.location_id ?? null,
+      event,
+      detail,
+      ms,
+    })
+    if (error) throw new Error(error.message)
+  } catch (err) {
+    logger.error('[api/usage]', err instanceof Error ? err.message : err)
+    return NextResponse.json({ error: 'No se pudo registrar' }, { status: 503 })
+  }
+
+  return new NextResponse(null, { status: 204 })
+}
