@@ -7,6 +7,7 @@ import { useAuth }                       from '@/hooks/useAuth'
 import type { Role }                     from '@/types/auth'
 import { DashboardFiltersProvider }      from '@/src/context/dashboard-filters'
 import { DashboardDataProvider }         from '@/providers/DashboardDataProvider'
+import { DashboardHeader }               from '@/components/dashboard/DashboardHeader'
 import { WidgetError }                   from '@/src/components/widgets'
 import { CUCINAGO_INTEGRATION_ENABLED }  from '@/lib/feature-flags'
 import { WRITE_ROLES }                   from '@/lib/authz'
@@ -94,7 +95,7 @@ function TabContent({ categories, locationId }: { categories: WidgetCategory[]; 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 function OwnerDashboardV2Inner() {
-  const { user, isLoading, error: authError, locationId, role } = useAuth()
+  const { isLoading, error: authError, locationId, role } = useAuth()
   const searchParams = useSearchParams()
 
   // 'operaciones' is the default/fallback: it's the one module every role can see,
@@ -106,8 +107,7 @@ function OwnerDashboardV2Inner() {
 
   const [activeTab, setActiveTab] = useState<TabKey | null>(() => visibleTabs[0]?.key ?? null)
 
-  const isDev   = process.env.NODE_ENV === 'development'
-  const orgName = user?.activeMembership?.organization?.name ?? 'Dashboard'
+  const isDev = process.env.NODE_ENV === 'development'
 
   // Derive the effective tab without setState-in-effect: if the requested
   // tab isn't in visibleTabs (e.g. role/modulo changed mid-session), fall
@@ -145,21 +145,7 @@ function OwnerDashboardV2Inner() {
     <DashboardDataProvider locationId={locationId}>
       <div style={{ padding: '32px 24px', maxWidth: '1280px', margin: '0 auto' }}>
 
-        {/* Header */}
-        <div style={{ marginBottom: '24px' }}>
-          <div style={{
-            fontFamily: FONT_MONO, fontSize: '0.58rem', fontWeight: 500,
-            letterSpacing: '0.2em', textTransform: 'uppercase', color: MUTED,
-          }}>
-            {orgName}
-          </div>
-          <div style={{
-            fontFamily: FONT_MONO, fontSize: '0.52rem',
-            letterSpacing: '0.14em', color: 'rgba(255,255,255,0.18)', marginTop: '4px',
-          }}>
-            widget system v2
-          </div>
-        </div>
+        <DashboardHeader />
 
         {/* Tabs */}
         <div style={{
