@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Corre el script real con un HOME de mentira: repos locales y codex/gh simulados.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -74,6 +74,8 @@ describe.skipIf(process.platform === 'win32')('check-agentes.sh', () => {
     ['un clon que falta', () => rmSync(clone('faro-ag'), { recursive: true }), 'no existe o no es un repo'],
     ['archivos sin commitear', () => writeFileSync(join(clone('faro-ag'), 'x'), ''), '1 archivo(s) sin commitear'],
     ['commits sin pushear', () => commit(clone('faro-ag')), 'hay commits sin pushear'],
+    ['git status falla', () => writeFileSync(join(clone('faro-ag'), '.git/index'), 'roto'), 'git status falla'],
+    ['git log falla', () => git(clone('faro-ag'), 'symbolic-ref', 'HEAD', 'refs/heads/no-existe'), 'git log falla'],
     ['develop avanzó', () => commit(join(home, 'origin')), 'no incluye la punta de develop'],
     ['origin inaccesible', () => rmSync(join(home, 'origin'), { recursive: true }), 'no se pudo consultar origin'],
     ['sin identidad', () => git(clone('faro-ag'), 'config', '--unset', 'user.email'), 'sin identidad de git'],
@@ -89,7 +91,12 @@ describe.skipIf(process.platform === 'win32')('check-agentes.sh', () => {
 
   it('no modifica los clones', () => {
     commit(join(home, 'origin'))
-    const state = () => CLONES.map(c => git(clone(c), 'for-each-ref') + git(clone(c), 'rev-parse', 'HEAD'))
+    // Con otra fecha en un archivo, un git status común reescribe el índice.
+    for (const c of CLONES) utimesSync(join(clone(c), '.gitignore'), 1, 1)
+    const state = () => CLONES.map(c => [
+      readFileSync(join(clone(c), '.git/index'), 'hex'),
+      git(clone(c), 'for-each-ref'), git(clone(c), 'rev-parse', 'HEAD'),
+    ])
     const before = state()
     check()
     expect(state()).toEqual(before)
