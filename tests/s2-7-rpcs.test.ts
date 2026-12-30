@@ -5,15 +5,15 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { isValidBusinessConfigValue } from '../lib/business-config'
 import { assertStagingEnvironment } from '../scripts/assert-stg'
 import { generateTicketHash } from '../src/lib/upload/generate-ticket-hash'
-import {
-  QA_CANARIO_C01_MONTO, QA_NORTE_CONFIG, QA_NORTE_VENTA as venta,
-} from './helpers/synthetic-markers'
+import { QA_NORTE_CONFIG, QA_NORTE_VENTA as venta } from './helpers/synthetic-markers'
 
 const norte = 'f203a8fe-fc04-40d8-bc08-3c7571b4c008'
 const demo = 'bbbbbbbb-0000-0000-0000-000000000001'
 const rolesDemo = ['OWNER', 'MANAGER', 'ENCARGADO', 'STAFF'] as const
 const actores = [...rolesDemo, 'B_OWNER', 'ANON'] as const
 type Actor = typeof actores[number]
+// S2-12: encargado y staff no reciben P&L. qa-owner es encargado en Norte.
+const leenPnlDemo: readonly Actor[] = ['OWNER', 'MANAGER']
 const tablas = {
   get_comensales_full: 'comensales',
   get_daily_sales_full: 'facturacion',
@@ -86,7 +86,6 @@ async function referencia(db: SupabaseClient) {
     get_weekly_sales_full: {
       semana, ventas: suma(data.filter(d => d.fecha_caja >= semana && d.fecha_caja < fin)),
     },
-    get_financial_results: { concepto: 'CANARIO-C01-NORTE', monto: QA_CANARIO_C01_MONTO },
     [config]: QA_NORTE_CONFIG,
     ref_date: data[0].fecha_caja,
     totalMes: suma(data.filter(d => d.fecha_caja.startsWith(mes))),
@@ -126,7 +125,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('S2-7 · STG', () =
     for (const nombre of [...funciones, config] as const) {
       it(`Norte · ${actor} · ${nombre}`, async () => {
         const datos = await consultar(actor, nombre, norte)
-        if (actor !== 'OWNER') return sinDatos(nombre, datos)
+        if (actor !== 'OWNER' || nombre === 'get_financial_results') return sinDatos(nombre, datos)
         if (nombre === 'get_facturacion_kpis' || nombre === 'get_proyecciones_kpis') {
           expect(datos).toMatchObject({ ref_date: esperado.ref_date, [acumulados[nombre]]: esperado.totalMes })
         } else {
@@ -140,6 +139,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('S2-7 · STG', () =
     for (const nombre of funciones) {
       it(`Demo Ituzaingó · ${actor} · ${nombre}`, async () => {
         const datos = await consultar(actor, nombre, demo)
+        if (nombre === 'get_financial_results' && !leenPnlDemo.includes(actor)) return sinDatos(nombre, datos)
         if (nombre === 'get_facturacion_kpis' || nombre === 'get_proyecciones_kpis') {
           expect(datos).toMatchObject({
             ref_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
