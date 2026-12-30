@@ -38,6 +38,12 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: npx tsx scripts/audit-security-posture.ts
 
+      - name: Registro de migraciones (STG)
+        env:
+          PROJECT_REF: egjxyskqhnmuqwkrbshu
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: npx tsx scripts/migraciones.ts estado
+
       - name: Audit Schema (STG)
         env:
           PROJECT_REF: egjxyskqhnmuqwkrbshu

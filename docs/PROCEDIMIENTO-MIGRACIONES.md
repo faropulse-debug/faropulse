@@ -8,10 +8,10 @@ Este documento es el procedimiento que reemplaza esa versión de 4 pasos, corta 
 
 ## El procedimiento
 
-1. **Aplicar la migración en STG.** Nunca en PROD primero, sin excepción — STG es siempre el primer ambiente que ve un cambio de esquema.
+1. **Aplicar la migración en STG.** Nunca en PROD primero, sin excepción — STG es siempre el primer ambiente que ve un cambio de esquema. Se aplica con `npx tsx scripts/migraciones.ts aplicar supabase/migrations/<archivo>.sql`, que la registra en la misma transacción.
 2. **`NOTIFY pgrst, 'reload schema';` en STG.** Ver la sección de abajo para cuándo hace falta. Sin esto, cualquier endpoint que dependa del cambio (una columna nueva en un `INSERT`/`SELECT` vía PostgREST, una función nueva expuesta como RPC) puede seguir fallando con `PGRST204` aunque la migración haya corrido bien — exactamente lo que pasó esta semana, salvo que ahí faltó en PROD.
 3. **Verificar con `scripts/verificar-esquema.ts`.** Compara la estructura real de STG contra PROD — columnas, funciones, triggers, políticas RLS, constraints e índices — y sale con exit code 1 si hay cualquier divergencia. Corriendo este paso ANTES de tocar PROD, confirmás que STG quedó como se esperaba y que PROD todavía no tiene el cambio (así se sabe que el paso siguiente es necesario, no redundante).
-4. **Recién ahí, aplicar la migración en PROD.**
+4. **Recién ahí, aplicar la migración en PROD.** La aplica Tano, con el SQL que genera `scripts/migraciones.ts bloque <version>...`: también la registra en la misma transacción.
 5. **`NOTIFY pgrst, 'reload schema';` en PROD.** Mismo motivo que el paso 2 — y es el paso que faltó esta semana.
 6. **Verificar de nuevo con `scripts/verificar-esquema.ts`.** Debería salir con exit code 0 — STG y PROD estructuralmente iguales otra vez.
 
@@ -26,6 +26,20 @@ npx tsx scripts/verificar-esquema.ts   # exit code 0 esperado
 ```
 
 `scripts/verificar-esquema.ts` es SOLO LECTURA en los dos ambientes — no aplica nada, solo compara. Ver `scripts/README.md` §5 para el detalle de qué compara y por qué.
+
+---
+
+## Qué migraciones tiene cada ambiente
+
+La fuente es `supabase_migrations.schema_migrations`, en cada base. `npx tsx scripts/migraciones.ts estado` la compara con el repo para STG, y el CI lo corre en cada PR.
+
+| `origin` | Significa |
+|---|---|
+| `aplicada` | Se registró en la misma transacción en que se aplicó. `applied_at` es confiable. |
+| `verificada` | Ya estaba antes del registro. Se comprobó contra la base y no se sabe la fecha. |
+| vacío | Fila anterior a este registro. |
+
+Si un archivo cambia después de aplicarse, el check falla: una migración aplicada no se edita, se escribe otra.
 
 ---
 

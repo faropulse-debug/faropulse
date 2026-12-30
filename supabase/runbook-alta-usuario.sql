@@ -5,7 +5,8 @@
 -- Admin API). Eso dispara el trigger on_auth_user_created -> handle_new_user()
 -- (supabase/migrations/20260728000001_fix_handle_new_user_avatar_url.sql),
 -- que crea la fila de public.profiles con id/email/full_name. Este script NO
--- crea usuarios en Auth — solo completa profiles y crea la membership.
+-- crea usuarios en Auth — solo crea la membership. El rol, la organización y el
+-- local viven ahí, no en profiles (S2-4). Con varios locales, una llamada por local.
 --
 -- Reutilizable: reemplazá los 5 placeholders de abajo y corré el bloque.
 -- La función es idempotente para memberships (ON CONFLICT user_id+location_id)
@@ -29,8 +30,8 @@ SELECT public.provision_membership(
 -- ============================================================================
 
 SELECT
-  p.id, p.full_name, p.email, p.role AS profile_role,
-  m.role AS membership_role, m.is_active, m.location_id, m.org_id,
+  p.id, p.full_name, p.email,
+  m.role, m.is_active, m.location_id, m.org_id,
   l.name AS location_name
 FROM public.profiles p
 JOIN public.memberships m ON m.user_id = p.id
