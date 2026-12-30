@@ -7,6 +7,7 @@ import { rolesForPath } from '@/lib/page-access'
 
 const PUBLIC_ROUTES      = ['/login', '/forgot-password', '/reset-password']
 const PUBLIC_API_PREFIXES = ['/api/health']
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
@@ -59,36 +60,53 @@ export async function proxy(request: NextRequest) {
 
   if (pathname.startsWith('/dashboard/')) {
     const allowedRoles = rolesForPath(pathname)
-    const cookieRole = request.cookies.get('faro_role')?.value
+    const locationId   = request.cookies.get('faro_location')?.value
 
-    // Fast path: missing cookie or role not allowed on this path — no DB call needed
-    if (!cookieRole || !allowedRoles.includes(cookieRole as Role)) {
+    // The active location decides which membership applies. The format check is
+    // not cosmetic: a malformed id would make the query below fail, and that
+    // must never be confused with a transient DB error.
+    if (!locationId || !UUID_RE.test(locationId)) {
       return NextResponse.redirect(new URL('/role-select', request.url))
     }
 
-    // Cookie value is an allowed role. Verify it reflects a real active membership
-    // using service role so this check stays correct after RLS is enabled on
-    // memberships (a session-key query would return empty → false forgery).
-    // user.id is always from supabase.auth.getUser() above — never from the cookie.
+    // The role comes from the DB, for this user in this location. Service role
+    // keeps the check independent of RLS on memberships. user.id is always from
+    // supabase.auth.getUser() above — never from a cookie.
     const { data: mems, error: memErr } = await createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!,
     )
       .from('memberships')
-      .select('id')
+      .select('role')
       .eq('user_id', user.id)
-      .eq('role', cookieRole)
+      .eq('location_id', locationId)
       .eq('is_active', true)
       .limit(1)
 
-    if (!memErr && (!mems || mems.length === 0)) {
-      // Confirmed: no matching membership in DB — clear forged cookie + redirect
+    if (memErr) {
+      // Transient DB error: same behavior as before — don't lock a user out of
+      // navigation if the role hint fits the path. requireMembership() in the
+      // API handlers is the real gate. This is the only use of faro_role here.
+      const roleHint = request.cookies.get('faro_role')?.value
+      if (!allowedRoles.includes(roleHint as Role)) {
+        return NextResponse.redirect(new URL('/role-select', request.url))
+      }
+      return supabaseResponse
+    }
+
+    const role = mems?.[0]?.role as Role | undefined
+
+    if (!role) {
+      // No active membership in that location — clear the selection + redirect
       const res = NextResponse.redirect(new URL('/role-select', request.url))
       res.cookies.set('faro_role', '', { maxAge: 0, path: '/' })
+      res.cookies.set('faro_location', '', { maxAge: 0, path: '/' })
       return res
     }
-    // memErr → fail-open: requireMembership() in API handlers is the real gate;
-    // a transient PostgREST issue shouldn't lock out a legitimate user from navigation.
+
+    if (!allowedRoles.includes(role)) {
+      return NextResponse.redirect(new URL('/role-select', request.url))
+    }
   }
 
   return supabaseResponse

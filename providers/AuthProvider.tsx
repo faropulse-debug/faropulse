@@ -13,6 +13,47 @@ const LOCATION_ERROR = 'No pudimos cargar tu local. Recargá la página.'
 const DEV_FALLBACK_LOCATION_ID = 'bbbbbbbb-0000-0000-0000-000000000001'
 const DEV_FALLBACK_ORG_ID      = 'aaaaaaaa-0000-0000-0000-000000000001'
 
+// ── Active-location cookies ──────────────────────────────────────────────────
+//
+// proxy.ts reads faro_location to know which membership applies. The cookies are
+// a mirror of the active membership; the source stays STORAGE_KEY (localStorage),
+// resolved in buildUser().
+
+function writeActiveCookies(membership: Membership) {
+  document.cookie = `faro_role=${membership.role}; path=/; max-age=86400; SameSite=Lax`
+  document.cookie = membership.location_id
+    ? `faro_location=${membership.location_id}; path=/; max-age=86400; SameSite=Lax`
+    : 'faro_location=; path=/; max-age=0; SameSite=Lax'
+}
+
+function clearActiveCookies() {
+  document.cookie = 'faro_role=; path=/; max-age=0; SameSite=Lax'
+  document.cookie = 'faro_location=; path=/; max-age=0; SameSite=Lax'
+}
+
+function readLocationCookie(): string | null {
+  return document.cookie.match(/(?:^|;\s*)faro_location=([^;]+)/)?.[1] ?? null
+}
+
+/**
+ * Realigns the cookies when they name a different location than the membership
+ * on screen (e.g. localStorage was cleared, or another user signed in on this
+ * browser). A missing cookie stays missing: the user has to pick a location.
+ *
+ * Returns true if the current page was let through for the other location and
+ * has to be requested again.
+ */
+export function syncActiveCookies(active: Membership | null): boolean {
+  if (!active?.location_id) return false
+  const cookieLocation = readLocationCookie()
+  if (!cookieLocation || cookieLocation === active.location_id) return false
+
+  writeActiveCookies(active)
+  // Re-read before asking for a reload, so an unwritable cookie can't loop.
+  return readLocationCookie() === active.location_id
+    && window.location.pathname.startsWith('/dashboard/')
+}
+
 // Pure async builder — cancellable via the `cancelled` ref in the effect.
 async function buildUser(session: Session, callId: number): Promise<{ user: AuthUser | null; error: string | null }> {
   const supabase = getSupabase()
@@ -173,6 +214,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (cancelled) return
 
           if (built !== null) {
+            if (syncActiveCookies(built.activeMembership)) {
+              window.location.reload()
+              return
+            }
             setUser(prev => {
               if (prev?.activeMembership && !built.activeMembership) {
                 Sentry.captureMessage('[AuthProvider] activeMembership dropped to null after auth event — keeping previous', {
@@ -223,7 +268,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const membership = user.memberships.find(m => m.id === membershipId)
     if (!membership) return
     localStorage.setItem(STORAGE_KEY, membershipId)
-    document.cookie = `faro_role=${membership.role}; path=/; max-age=86400; SameSite=Lax`
+    writeActiveCookies(membership)
     const next = { ...user, activeMembership: membership }
     userRef.current = next
     setUser(next)
@@ -233,7 +278,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined') {
       localStorage.removeItem(STORAGE_KEY)
     }
-    document.cookie = 'faro_role=; path=/; max-age=0; SameSite=Lax'
+    clearActiveCookies()
     await getSupabase().auth.signOut()
     userRef.current = null
     setUser(null)
