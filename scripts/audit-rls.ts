@@ -24,15 +24,17 @@ const EXPECTED: Record<string, ExpectedTable> = {
   locations:         { rls: true, policies: ['locations_select_own_location'] },
   memberships:       { rls: true, policies: ['memberships_select_own'] },
   organizations:     { rls: true, policies: ['organizations_select_own'] },
+  platform_admins:   { rls: true, policies: [] },
   product_prices:    { rls: true, policies: ['product_prices_select'] },
   profiles:          { rls: true, policies: ['profiles_select_own', 'profiles_update_own'] },
   recipes:           { rls: true, policies: ['recipes_select'] },
   sales_documents:   { rls: true, policies: ['sales_documents_select'] },
   sales_items:       { rls: true, policies: ['members can select sales_items'] },
-  schema_migrations: { rls: true, policies: [] },
   stock_movements:   { rls: true, policies: ['stock_movements_select'] },
+  support_sessions:  { rls: true, policies: ['support_sessions_select'] },
   upload_events:     { rls: true, policies: ['upload_events_select'] },
   uploads:           { rls: true, policies: ['uploads_select'] },
+  usage_events:      { rls: true, policies: [] },
   user_widget_config: { rls: true, policies: ['user_widget_config_delete', 'user_widget_config_insert', 'user_widget_config_select', 'user_widget_config_update'] },
 }
 
