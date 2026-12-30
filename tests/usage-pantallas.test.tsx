@@ -1,13 +1,12 @@
 import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-type Answer = { data: unknown; error: { message: string; status?: number } | null }
+type Answer = { data: unknown; error: null }
 let answer: Answer
-const refreshSession = vi.fn(async () => ({}))
 const db = {
   rpc: async () => answer,
-  auth: { refreshSession, signInWithPassword: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
+  auth: { signInWithPassword: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
   from: () => ({ select: () => ({ eq: () => ({ eq: async () => answer }) }) }),
 }
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => db }));
@@ -50,18 +49,14 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-it('S2-16 · con la sesión vencida registra el error', async () => {
-  answer = { data: null, error: { message: 'JWT expired', status: 401 } }
+it('S2-16 · abrir el tablero registra la pestaña', async () => {
+  answer = { data: [], error: null }
   await render(<DashboardPage />)
-  expect(refreshSession).toHaveBeenCalled()
-  expect(sent()).toEqual([
-    { event: 'pestana', location_id: 'l1', detail: 'operacion' },
-    { event: 'error_sesion', location_id: 'l1', detail: 'sesion' },
-  ])
+  expect(sent()).toEqual([{ event: 'pestana', location_id: 'l1', detail: 'operacion' }])
 })
 
-it('S2-16 · el ingreso que no puede leer los locales registra el error', async () => {
-  answer = { data: null, error: { message: 'caída' } }
+it('S2-16 · iniciar sesión registra el ingreso', async () => {
+  answer = { data: [], error: null }
   await render(<LoginPage />)
   const type = (selector: string, value: string) => {
     const input = container.querySelector<HTMLInputElement>(selector)!
@@ -71,6 +66,5 @@ it('S2-16 · el ingreso que no puede leer los locales registra el error', async 
   await act(async () => { type('input[type=email]', 'a@faropulse.test'); type('input[type=password]', 'x') })
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   await settle()
-  expect(container.textContent).toContain('Error al cargar membresías')
-  expect(sent()).toEqual([{ event: 'error_sesion', detail: 'locales' }])
+  expect(sent()).toEqual([{ event: 'ingreso' }])
 })

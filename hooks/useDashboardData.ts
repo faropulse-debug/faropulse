@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getSupabase } from '@/lib/supabase'
-import { trackUsage } from '@/lib/usage'
 import { logger } from '@/lib/logger'
 import { type VentaCanal }      from '@/src/lib/canal-helpers'
 import { type VentaFamilia }    from '@/src/lib/familia-helpers'
@@ -150,7 +149,6 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
         results = await runAllRPCs(locationId)
         if (results.some(isAuthError)) {
           logger.warn('[useDashboardData] reintento también falló — dejando estado vacío')
-          trackUsage('error_sesion', { locationId, detail: 'sesion' })
           setError('Se cortó la sesión. Recargá la página para volver a entrar.')
         }
       }
