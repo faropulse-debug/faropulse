@@ -6,9 +6,15 @@ on:
       - develop
       - main
 
+# Un push nuevo cancela la corrida anterior del mismo PR. En develop y main no se cancela nada.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4

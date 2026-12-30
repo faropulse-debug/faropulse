@@ -282,9 +282,9 @@ async function checkMigrationsAgainstEnv(env: EnvTarget, migrations: MigrationIn
 
   // 2) Existencia real de objetos (fuente de verdad cuando no hay tracking, y
   //    chequeo cruzado cuando sí lo hay).
-  const tableNames    = [...new Set(migrations.flatMap(m => m.markers.filter(x => x.kind === 'table').map(x => (x as any).name)))]
-  const funcNames     = [...new Set(migrations.flatMap(m => m.markers.filter(x => x.kind === 'function').map(x => (x as any).name)))]
-  const indexNames    = [...new Set(migrations.flatMap(m => m.markers.filter(x => x.kind === 'index').map(x => (x as any).name)))]
+  const tableNames    = [...new Set(migrations.flatMap(m => m.markers.flatMap(x => x.kind === 'table' ? [x.name] : [])))]
+  const funcNames     = [...new Set(migrations.flatMap(m => m.markers.flatMap(x => x.kind === 'function' ? [x.name] : [])))]
+  const indexNames    = [...new Set(migrations.flatMap(m => m.markers.flatMap(x => x.kind === 'index' ? [x.name] : [])))]
   const columnMarkers = migrations.flatMap(m => m.markers.filter(x => x.kind === 'column')) as { kind: 'column'; table: string; name: string }[]
   const columnTables  = [...new Set(columnMarkers.map(c => c.table))]
 
@@ -402,7 +402,7 @@ async function main() {
     }
     if (unverifiable.length > 0) {
       console.log(`     no-verificables (detalle):`)
-      for (const r of unverifiable) console.log(`       - ${r.file}: ${(r as any).detail}`)
+      for (const r of unverifiable) console.log(`       - ${r.file}: ${'detail' in r ? r.detail : ''}`)
     }
     if (report.env === 'STG') stgMissing = notApplied.length + partial.length
     if (report.env === 'PROD') prodMissing = notApplied.length + partial.length

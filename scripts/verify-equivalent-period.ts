@@ -40,7 +40,7 @@ async function run() {
   }
 
   // 1. Get user uuid
-  const userRows: any = await sql(`SELECT id FROM auth.users WHERE email = 'owner@demo.com' LIMIT 1`)
+  const userRows: { id: string }[] = await sql(`SELECT id FROM auth.users WHERE email = 'owner@demo.com' LIMIT 1`)
   if (!userRows || userRows.length === 0) {
     console.error('User not found')
     return

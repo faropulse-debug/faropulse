@@ -271,8 +271,8 @@ function buildDocument(externalId: string, items: CucinaGoItem[]) {
 
 // ─── Upsert helpers ───────────────────────────────────────────────────────────
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function upsertBatches(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: ReturnType<typeof createClient<any>>,
   table: string,
   rows: Record<string, unknown>[],
