@@ -370,6 +370,60 @@ function RoleCard({ icon, title, description, accentColor, accentGlow, onClick, 
   )
 }
 
+// SESSION PROBLEM
+
+interface SessionProblemProps {
+  message: string
+  onRetry?: () => void
+  onSignOut: () => void
+}
+
+function SessionProblem({ message, onRetry, onSignOut }: SessionProblemProps) {
+  const buttonStyle = {
+    padding: '12px 24px',
+    borderRadius: '10px',
+    cursor: 'pointer',
+    fontFamily: 'var(--font-display)',
+    fontSize: '0.72rem',
+    letterSpacing: '0.12em',
+    textTransform: 'uppercase',
+  } as const
+
+  return (
+    <div role="alert" style={{ textAlign: 'center' }}>
+      <p style={{
+        fontFamily: 'var(--font-body)',
+        fontWeight: 300,
+        fontSize: '0.85rem',
+        color: 'rgba(255,255,255,0.7)',
+        margin: '0 0 24px',
+      }}>
+        {message}
+      </p>
+      <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+        {onRetry && (
+          <button onClick={onRetry} style={{
+            ...buttonStyle,
+            background: 'rgba(245,130,10,0.12)',
+            border: '1px solid rgba(245,130,10,0.45)',
+            color: '#f5820a',
+          }}>
+            Reintentar
+          </button>
+        )}
+        <button onClick={onSignOut} style={{
+          ...buttonStyle,
+          background: 'transparent',
+          border: '1px solid rgba(255,255,255,0.16)',
+          color: 'rgba(255,255,255,0.7)',
+        }}>
+          Salir
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // MAIN PAGE
 
 export type ModuleKey = 'business' | 'operations' | 'upload'
@@ -432,7 +486,7 @@ export function canAccessModule(role: Role | undefined, module: ModuleKey): bool
 
 export default function RoleSelectPage() {
   const router = useRouter()
-  const { user, isLoading, setActiveMembership, signOut } = useAuth()
+  const { user, status, isLoading, error, setActiveMembership, signOut, retry } = useAuth()
   const [selectedMembershipId, setSelectedMembershipId] = useState<string | null>(null)
 
   const memberships = user?.memberships ?? []
@@ -450,12 +504,17 @@ export default function RoleSelectPage() {
   }
 
   async function handleSignOut() {
-    await signOut()
-    router.push('/login')
+    try {
+      await signOut()
+    } finally {
+      router.push('/login')
+    }
   }
 
   const firstName = user?.profile.full_name?.split(' ')[0] ?? user?.profile.email?.split('@')[0] ?? ''
   const isModuleStep = Boolean(selectedMembership)
+  // Without a loaded user there is no answer about access: never say "sin acceso".
+  const isBlocked = !isLoading && !user
 
   return (
     <div style={{ position: 'relative', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
@@ -503,8 +562,14 @@ export default function RoleSelectPage() {
             color: 'rgba(255,255,255,0.5)',
             textAlign: 'center',
           }}>
-            Cargando locales...
+            {status === 'resolving' ? 'Confirmando tu sesión...' : 'Cargando locales...'}
           </p>
+        ) : isBlocked ? (
+          <SessionProblem
+            message={status === 'signed_out' ? 'Tu sesión se cerró.' : error ?? 'No pudimos cargar tus locales.'}
+            onRetry={status === 'signed_out' ? undefined : retry}
+            onSignOut={handleSignOut}
+          />
         ) : memberships.length === 0 ? (
           <p style={{
             fontFamily: 'var(--font-body)',
@@ -585,7 +650,7 @@ export default function RoleSelectPage() {
         )}
 
         {/* Sign out */}
-        <button
+        {!isBlocked && <button
           onClick={handleSignOut}
           style={{
             marginTop: '52px',
@@ -604,7 +669,7 @@ export default function RoleSelectPage() {
           onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.25)' }}
         >
           Cerrar sesión
-        </button>
+        </button>}
       </div>
     </div>
   )

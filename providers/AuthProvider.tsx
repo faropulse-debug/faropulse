@@ -9,6 +9,11 @@ import type { AuthUser, Membership, Role } from '@/types/auth'
 
 const STORAGE_KEY    = 'faro_active_membership'
 const LOCATION_ERROR = 'No pudimos cargar tu local. Recargá la página.'
+const LOAD_ERROR     = 'No pudimos cargar tus locales. Revisá tu conexión y probá de nuevo.'
+const SESSION_ERROR  = 'No pudimos confirmar tu sesión. Probá de nuevo o volvé a ingresar.'
+
+/** Longest a visitor waits on 'loading' / 'resolving' before it becomes 'error'. */
+const RESOLVE_TIMEOUT_MS = 8_000
 
 const DEV_FALLBACK_LOCATION_ID = 'bbbbbbbb-0000-0000-0000-000000000001'
 const DEV_FALLBACK_ORG_ID      = 'aaaaaaaa-0000-0000-0000-000000000001'
@@ -55,7 +60,9 @@ export function syncActiveCookies(active: Membership | null): boolean {
 }
 
 // Pure async builder — cancellable via the `cancelled` ref in the effect.
-async function buildUser(session: Session, callId: number): Promise<{ user: AuthUser | null; error: string | null }> {
+// Throws if any query fails: a failed query says nothing about the user's access,
+// so it must never be read as "no memberships".
+async function buildUser(session: Session): Promise<{ user: AuthUser; error: string | null }> {
   const supabase = getSupabase()
 
   const [profileResult, membershipsResult] = await Promise.all([
@@ -72,11 +79,13 @@ async function buildUser(session: Session, callId: number): Promise<{ user: Auth
   ])
 
   if (profileResult.error || !profileResult.data) {
-    logger.error('[AuthProvider] profile query failed:', profileResult.error?.message)
-    return { user: null, error: null }
+    throw new Error(`profile query failed: ${profileResult.error?.message ?? 'no data'}`)
+  }
+  if (membershipsResult.error || !membershipsResult.data) {
+    throw new Error(`memberships query failed: ${membershipsResult.error?.message ?? 'no data'}`)
   }
 
-  const memberships = (membershipsResult.data ?? []) as Membership[]
+  const memberships = membershipsResult.data as Membership[]
 
   const storedId = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null
   const activeMembership =
@@ -108,8 +117,19 @@ async function buildUser(session: Session, callId: number): Promise<{ user: Auth
 
 // ── Context ──────────────────────────────────────────────────────────────────
 
+/**
+ * loading    — reading the user's profile and memberships (or nothing received yet)
+ * resolving  — the browser has no session yet; it may still arrive as SIGNED_IN
+ * ready      — `user` is loaded and its memberships are the DB's answer
+ * error      — a query failed or timed out; `error` says what, `retry()` tries again
+ * signed_out — the session ended
+ */
+export type AuthStatus = 'loading' | 'resolving' | 'ready' | 'error' | 'signed_out'
+
 export interface AuthContextValue {
   user:                AuthUser | null
+  status:              AuthStatus
+  /** status is 'loading' or 'resolving' */
   isLoading:           boolean
   error:               string | null
   role:                Role | null
@@ -121,6 +141,8 @@ export interface AuthContextValue {
   orgId:               string | null
   setActiveMembership: (membershipId: string) => void
   signOut:             () => Promise<void>
+  /** Reads the session and the memberships again. Meant for status 'error'. */
+  retry:               () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -131,31 +153,120 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 // and persists across client-side navigations, giving every page a stable shared
 // auth state with zero redundant buildUser calls.
 //
-// Guarantees (identical to former useAuth hook):
-//   • isLoading drops to false exactly once (INITIAL_SESSION, SIGNED_OUT, or 8s failsafe)
+// Guarantees:
+//   • 'ready' only after both queries succeeded, so "ready with 0 memberships" is
+//     the only state that means "no access"
+//   • 'loading' and 'resolving' last at most RESOLVE_TIMEOUT_MS each, then 'error'.
+//     A late answer still lands, unless a retry or a newer answer came first
 //   • Null session on any event other than SIGNED_OUT / INITIAL_SESSION is treated as
 //     transient and never clears a valid user already in state
+//   • With a user loaded, later events refresh in the background: a failure there
+//     never changes status nor clears the user
 //   • TOKEN_REFRESHED with a valid user already loaded skips buildUser
 //   • setUser never degrades: if prev has activeMembership and built does not, prev is kept
 //     (with a Sentry warning so we can investigate the underlying cause)
 //
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user,      setUser]      = useState<AuthUser | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [error,     setError]     = useState<string | null>(null)
-  const initializedRef = useRef(false)
-  const userRef        = useRef<AuthUser | null>(null)
+  const [user,   setUser]   = useState<AuthUser | null>(null)
+  const [status, setStatus] = useState<AuthStatus>('loading')
+  const [error,  setError]  = useState<string | null>(null)
+  const userRef  = useRef<AuthUser | null>(null)
+  const retryRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     let cancelled = false
-    let buildCallCount = 0
+    let lastCallId = 0      // newest buildUser call
+    let settledId = 0       // answers from calls older than this one are dropped
+    let watchdog: ReturnType<typeof setTimeout> | undefined
+    let waitingFor: 'loading' | 'resolving' | null = null
 
-    const failsafe = setTimeout(() => {
-      if (!initializedRef.current) {
-        logger.warn('[AuthProvider] failsafe — INITIAL_SESSION never received in 8s')
-        setIsLoading(false)
-      }
-    }, 8_000)
+    function stopWaiting() {
+      clearTimeout(watchdog)
+      waitingFor = null
+    }
+
+    function fail(message: string) {
+      stopWaiting()
+      setError(message)
+      setStatus('error')
+    }
+
+    // Repeated events (Supabase re-emits SIGNED_IN on tab focus) keep the running
+    // deadline: only a new stage or a retry gets a new one.
+    function wait(next: 'loading' | 'resolving', timeoutMessage: string) {
+      if (waitingFor === next) return
+      clearTimeout(watchdog)
+      waitingFor = next
+      setError(null)
+      setStatus(next)
+      watchdog = setTimeout(() => {
+        logger.warn('[AuthProvider] timed out while', next)
+        fail(timeoutMessage)
+      }, RESOLVE_TIMEOUT_MS)
+    }
+
+    function load(session: Session, event: string) {
+      // Captured synchronously before deferring so ordering is preserved
+      // across rapid consecutive events.
+      const callId = ++lastCallId
+      if (!userRef.current) wait('loading', LOAD_ERROR)
+
+      queueMicrotask(async () => {
+        if (cancelled) return
+        let built: AuthUser
+        let buildError: string | null
+        try {
+          ({ user: built, error: buildError } = await buildUser(session))
+        } catch (err) {
+          logger.error('[AuthProvider]', err instanceof Error ? err.message : err)
+          // A newer call decides, and a user already on screen stays there.
+          if (cancelled || callId !== lastCallId) return
+          settledId = callId
+          if (!userRef.current) fail(LOAD_ERROR)
+          return
+        }
+        if (cancelled || callId < settledId) return
+        settledId = callId
+
+        if (syncActiveCookies(built.activeMembership)) {
+          window.location.reload()
+          return
+        }
+        const prev = userRef.current
+        if (prev?.activeMembership && !built.activeMembership) {
+          Sentry.captureMessage('[AuthProvider] activeMembership dropped to null after auth event — keeping previous', {
+            level: 'warning',
+            extra: { event, userId: built.profile.id },
+          })
+        } else {
+          userRef.current = built
+          setUser(built)
+        }
+        stopWaiting()
+        setError(buildError)
+        setStatus('ready')
+      })
+    }
+
+    retryRef.current = () => {
+      if (userRef.current) return
+      const attempt = settledId = ++lastCallId // drops every answer asked before the click
+      stopWaiting()
+      wait('loading', LOAD_ERROR)
+      getSupabase().auth.getSession()
+        .then(({ data }: { data: { session: Session | null } }) => {
+          if (cancelled || attempt !== lastCallId) return // a newer event took over
+          if (data.session) load(data.session, 'RETRY')
+          else fail(SESSION_ERROR)
+        })
+        .catch(() => { if (!cancelled && attempt === lastCallId) fail(SESSION_ERROR) })
+    }
+
+    // Covers INITIAL_SESSION never arriving. The initial status is already 'loading'.
+    watchdog = setTimeout(() => {
+      logger.warn('[AuthProvider] INITIAL_SESSION never received')
+      fail(SESSION_ERROR)
+    }, RESOLVE_TIMEOUT_MS)
 
     const { data: { subscription } } = getSupabase().auth.onAuthStateChange(
       // NOT async — must return void synchronously so @supabase/auth-js v2's
@@ -166,92 +277,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logger.debug('[AuthProvider]', event, session ? 'session OK' : 'session null')
 
         if (event === 'SIGNED_OUT') {
+          settledId = ++lastCallId // drops any answer still in flight
+          stopWaiting()
           userRef.current = null
           setUser(null)
           setError(null)
-          setIsLoading(false)
-          initializedRef.current = true
-          clearTimeout(failsafe)
-          return
-        }
-
-        if (event === 'INITIAL_SESSION' && !session) {
-          userRef.current = null
-          setUser(null)
-          setError(null)
-          setIsLoading(false)
-          initializedRef.current = true
-          clearTimeout(failsafe)
+          setStatus('signed_out')
           return
         }
 
         if (!session) {
-          logger.warn('[AuthProvider] null session on', event, '— ignoring, preserving user')
-          if (!initializedRef.current) {
-            setIsLoading(false)
-            initializedRef.current = true
-            clearTimeout(failsafe)
-          }
+          // INITIAL_SESSION can come empty right before SIGNED_IN: not having a
+          // session yet is not the same as not having access.
+          if (event === 'INITIAL_SESSION' && !userRef.current) wait('resolving', SESSION_ERROR)
+          else logger.warn('[AuthProvider] null session on', event, '— ignoring, preserving user')
           return
         }
 
-        if (event === 'TOKEN_REFRESHED' && userRef.current?.activeMembership) {
-          if (!initializedRef.current) {
-            setIsLoading(false)
-            initializedRef.current = true
-            clearTimeout(failsafe)
-          }
-          return
-        }
+        if (event === 'TOKEN_REFRESHED' && userRef.current?.activeMembership) return
 
-        // Capture callId synchronously before deferring so ordering is preserved
-        // across rapid consecutive events.
-        const callId = ++buildCallCount
-        queueMicrotask(async () => {
-          if (cancelled) return
-
-          const { user: built, error: buildError } = await buildUser(session, callId)
-          if (cancelled) return
-
-          if (built !== null) {
-            if (syncActiveCookies(built.activeMembership)) {
-              window.location.reload()
-              return
-            }
-            setUser(prev => {
-              if (prev?.activeMembership && !built.activeMembership) {
-                Sentry.captureMessage('[AuthProvider] activeMembership dropped to null after auth event — keeping previous', {
-                  level: 'warning',
-                  extra: { event, userId: built.profile.id },
-                })
-                userRef.current = prev
-                return prev
-              }
-              userRef.current = built
-              return built
-            })
-            setError(buildError)
-          } else if (!initializedRef.current) {
-            userRef.current = null
-            setUser(null)
-            setError(null)
-          }
-
-          setIsLoading(false)
-          initializedRef.current = true
-          clearTimeout(failsafe)
-        })
+        load(session, event)
       }
     )
 
     return () => {
       cancelled = true
       subscription.unsubscribe()
-      clearTimeout(failsafe)
+      clearTimeout(watchdog)
     }
   }, [])
 
   // ── Derived values ──────────────────────────────────────────────────────────
+
+  const isLoading = status === 'loading' || status === 'resolving'
 
   const role: Role | null = user?.activeMembership?.role ?? null
   const isOwner   = role === 'owner'
@@ -279,18 +337,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(STORAGE_KEY)
     }
     clearActiveCookies()
-    await getSupabase().auth.signOut()
-    userRef.current = null
-    setUser(null)
-    setError(null)
+    try {
+      await getSupabase().auth.signOut()
+    } finally {
+      userRef.current = null
+      setUser(null)
+      setError(null)
+      setStatus('signed_out')
+    }
   }
 
   return (
     <AuthContext.Provider value={{
-      user, isLoading, error,
+      user, status, isLoading, error,
       role, isOwner, isManager,
       locationId, orgId,
-      setActiveMembership, signOut,
+      setActiveMembership, signOut, retry: () => retryRef.current(),
     }}>
       {children}
     </AuthContext.Provider>
