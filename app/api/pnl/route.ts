@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { computePnL, type PnLInputs } from '@/lib/pnl/formulas'
 import { requireMembership } from '@/lib/api-auth'
 import { WRITE_ROLES } from '@/lib/authz'
+import { getLocationOrgId } from '@/lib/location-org'
 
 interface FinRow {
   org_id:      string
@@ -97,20 +98,22 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json() as {
       periodo: string
-      org_id:  string
       inputs:  PnLInputs
     }
 
-    const { periodo, org_id, inputs } = body
+    const { periodo, inputs } = body
 
-    if (!periodo || !org_id || !inputs) {
-      return NextResponse.json({ error: 'Faltan campos requeridos: periodo, org_id, inputs' }, { status: 400 })
+    if (!periodo || !inputs) {
+      return NextResponse.json({ error: 'Faltan campos requeridos: periodo, inputs' }, { status: 400 })
     }
     if (!/^\d{4}-\d{2}$/.test(periodo)) {
       return NextResponse.json({ error: 'Formato de periodo inválido (esperado YYYY-MM)' }, { status: 400 })
     }
 
-    const rows = buildRows(inputs, org_id, location_id, periodo)
+    const orgId = await getLocationOrgId(location_id)
+    if (orgId instanceof Response) return orgId
+
+    const rows = buildRows(inputs, orgId, location_id, periodo)
 
     // Idempotente: DELETE then INSERT
     console.log(`[api/pnl] DELETE financial_results periodo=${periodo} location_id=${location_id}`)

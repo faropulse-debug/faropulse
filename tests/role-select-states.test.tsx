@@ -5,9 +5,10 @@ import RoleSelectPage from '@/app/role-select/page'
 import { AuthProvider } from '@/providers/AuthProvider'
 import * as supabaseLib from '@/lib/supabase'
 
+// Los ; de los vi.mock van: sin ellos vitest 4.1.12 no puede cargar el archivo.
 const push = vi.fn()
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
-vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 // React solo acepta act() si el entorno lo declara.
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true

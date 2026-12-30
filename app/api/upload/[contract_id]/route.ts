@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireMembership } from '@/lib/api-auth'
 import { WRITE_ROLES } from '@/lib/authz'
+import { getLocationOrgId } from '@/lib/location-org'
 import { getContract, listContracts } from '@/src/lib/upload/contracts/registry'
 import { runUploadPipeline } from '@/src/lib/upload/pipeline/runPipeline'
 
@@ -32,7 +33,6 @@ export async function POST(
 
   const form  = await req.formData()
   const file  = form.get(contract.datasetType) as File | null
-  const orgId = form.get('org_id') as string | null
 
   if (!file) {
     return NextResponse.json(
@@ -40,9 +40,9 @@ export async function POST(
       { status: 400 },
     )
   }
-  if (!orgId) {
-    return NextResponse.json({ error: 'MISSING_ORG_ID' }, { status: 400 })
-  }
+
+  const orgId = await getLocationOrgId(locationId)
+  if (orgId instanceof Response) return orgId
 
   const dryRun = req.nextUrl.searchParams.get('dry_run') === 'true'
   const r = await runUploadPipeline(contract, file, orgId, locationId, supaUrl, serviceKey, { dryRun, actorUserId: userId })
