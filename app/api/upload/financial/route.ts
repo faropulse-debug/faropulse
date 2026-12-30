@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import * as XLSX from 'xlsx'
 import { requireMembership } from '@/lib/api-auth'
 import { WRITE_ROLES } from '@/lib/authz'
+import { getLocationOrgId } from '@/lib/location-org'
 
 const BATCH = 500
 
@@ -179,14 +180,16 @@ export async function POST(req: NextRequest) {
   try {
     const form = await req.formData()
 
-    const pnlFile = form.get('financial') as File   | null
-    const orgId   = form.get('org_id')    as string | null
+    const pnlFile = form.get('financial') as File | null
 
-    console.log(`[upload/financial] location_id=${locationId} org_id=${orgId} file=${pnlFile?.name ?? 'none'}`)
+    console.log(`[upload/financial] location_id=${locationId} file=${pnlFile?.name ?? 'none'}`)
 
-    if (!pnlFile || !orgId) {
-      return NextResponse.json({ error: 'Faltan campos: financial, org_id' }, { status: 400 })
+    if (!pnlFile) {
+      return NextResponse.json({ error: 'Falta el archivo: financial' }, { status: 400 })
     }
+
+    const orgId = await getLocationOrgId(locationId)
+    if (orgId instanceof Response) return orgId
 
     const buf               = await pnlFile.arrayBuffer()
     const { rows, periodos } = parsePnL(buf, orgId, locationId)

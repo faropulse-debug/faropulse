@@ -67,7 +67,6 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
     
     if (isForm) {
       const formData = new FormData();
-      formData.append('org_id', '34c8a1d0-dd1a-4b41-bd87-00265a74b0a3');
       formData.append('location_id', locationId);
       
       let fieldName = 'items';
@@ -80,7 +79,6 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
     } else {
       body = JSON.stringify({ 
         location_id: locationId, 
-        org_id: '34c8a1d0-dd1a-4b41-bd87-00265a74b0a3',
         from: '2026-07-01',
         to: '2026-07-31'
       });

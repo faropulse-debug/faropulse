@@ -6,6 +6,9 @@ import * as XLSX from 'xlsx'
 vi.mock('@/lib/api-auth', () => ({
   requireMembership: vi.fn().mockResolvedValue({ userId: 'test-user' }),
 }))
+vi.mock('@/lib/location-org', () => ({
+  getLocationOrgId: vi.fn().mockResolvedValue('org-1'),
+}))
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient }       from '@supabase/supabase-js'
 import { requireMembership }  from '@/lib/api-auth'
 import { WRITE_ROLES }        from '@/lib/authz'
+import { getLocationOrgId }   from '@/lib/location-org'
 import { getCucinaGoConfig }  from '@/lib/pos-config'
 import { CUCINAGO_INTEGRATION_ENABLED } from '@/lib/feature-flags'
 
@@ -210,14 +211,17 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body       = await req.json() as { from: string; to: string; org_id: string }
-    const { from, to, org_id: orgId } = body
+    const body       = await req.json() as { from: string; to: string }
+    const { from, to } = body
 
-    console.log(`[upload/cucinago] from=${from} to=${to} location_id=${locationId} org_id=${orgId}`)
+    console.log(`[upload/cucinago] from=${from} to=${to} location_id=${locationId}`)
 
-    if (!from || !to || !orgId) {
-      return NextResponse.json({ error: 'Faltan campos: from, to, org_id' }, { status: 400 })
+    if (!from || !to) {
+      return NextResponse.json({ error: 'Faltan campos: from, to' }, { status: 400 })
     }
+
+    const orgId = await getLocationOrgId(locationId)
+    if (orgId instanceof Response) return orgId
 
     const supabase = createClient(SUPA_URL!, SUPA_KEY!)
     const cucinagoConfig = await getCucinaGoConfig(locationId, supabase)

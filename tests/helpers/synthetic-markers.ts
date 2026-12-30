@@ -22,6 +22,22 @@ export const QA_TENANT_B_SYNTHETIC_SUM = 1999999.98;
 /** Monto del Canario C-01 sembrado en financial_results de Sucursal Norte */
 export const QA_CANARIO_C01_MONTO = 888888.88;
 
+/** Documento permanente de QA Multi - Sucursal Norte en sales_documents. */
+export const QA_NORTE_VENTA = {
+  external_id: 'QA-NORTE-S2-7',
+  fecha_caja: '2026-12-30',
+  total: 888888.88,
+  comensales: 88,
+  tipo_zona: 'SALON',
+} as const;
+
+/** Configuración permanente de Sucursal Norte en location_business_config. */
+export const QA_NORTE_CONFIG = {
+  key: 'inversion_ars',
+  unit: 'ARS',
+  value: 999999.99,
+} as const;
+
 /**
  * documento_bruto() — casos sintéticos para el guard de reversos.
  * No hay notas de crédito con descuento=100 en datos reales de STG para

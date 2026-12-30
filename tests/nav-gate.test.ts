@@ -107,12 +107,16 @@ describe.runIf(shouldRunIntegration)('Nav Gate (Integración contra STG)', () =>
   const supaUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   const supaAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
+  const LOC_ITUZAINGO = 'bbbbbbbb-0000-0000-0000-000000000001';
+  const LOC_NORTE     = 'f203a8fe-fc04-40d8-bc08-3c7571b4c008';
+  const LOC_TENANT_B  = process.env.QA_TENANT_B_LOCATION_ID!;
+
   const testUsers = [
-    { key: 'owner' as const, email: process.env.QA_OWNER_EMAIL!, pass: process.env.QA_OWNER_PASSWORD!, role: 'owner' },
-    { key: 'manager' as const, email: process.env.QA_MANAGER_EMAIL!, pass: process.env.QA_MANAGER_PASSWORD!, role: 'manager' },
-    { key: 'encargado' as const, email: process.env.QA_ENCARGADO_EMAIL!, pass: process.env.QA_ENCARGADO_PASSWORD!, role: 'encargado' },
-    { key: 'staff' as const, email: process.env.QA_STAFF_EMAIL!, pass: process.env.QA_STAFF_PASSWORD!, role: 'staff' },
-    { key: 'qa-b-owner' as const, email: process.env.QA_B_OWNER_EMAIL!, pass: process.env.QA_B_OWNER_PASSWORD!, role: 'owner' },
+    { key: 'owner' as const, email: process.env.QA_OWNER_EMAIL!, pass: process.env.QA_OWNER_PASSWORD!, role: 'owner', location: LOC_ITUZAINGO },
+    { key: 'manager' as const, email: process.env.QA_MANAGER_EMAIL!, pass: process.env.QA_MANAGER_PASSWORD!, role: 'manager', location: LOC_ITUZAINGO },
+    { key: 'encargado' as const, email: process.env.QA_ENCARGADO_EMAIL!, pass: process.env.QA_ENCARGADO_PASSWORD!, role: 'encargado', location: LOC_ITUZAINGO },
+    { key: 'staff' as const, email: process.env.QA_STAFF_EMAIL!, pass: process.env.QA_STAFF_PASSWORD!, role: 'staff', location: LOC_ITUZAINGO },
+    { key: 'qa-b-owner' as const, email: process.env.QA_B_OWNER_EMAIL!, pass: process.env.QA_B_OWNER_PASSWORD!, role: 'owner', location: LOC_TENANT_B },
   ];
 
   it('Verifica comportamiento de navegación HTTP para cada usuario x cada ruta', async () => {
@@ -136,7 +140,7 @@ describe.runIf(shouldRunIntegration)('Nav Gate (Integración contra STG)', () =>
         const expectedDecision = entry.expected[u.key];
         const req = new NextRequest(`http://localhost:3000${entry.route}`, {
           headers: {
-            cookie: `${cookieName}=${encodeURIComponent(base64Session)}; faro_role=${u.role}`,
+            cookie: `${cookieName}=${encodeURIComponent(base64Session)}; faro_role=${u.role}; faro_location=${u.location}`,
           },
         });
 
@@ -164,69 +168,52 @@ describe.runIf(shouldRunIntegration)('Nav Gate (Integración contra STG)', () =>
     }
   }, 60_000);
 
-  it('usuario multi-rol: respeta rol encargado cuando opera explícitamente con esa cookie', async () => {
-    const supa = createClient(supaUrl, supaAnonKey);
-    const { data: authData, error: authErr } = await supa.auth.signInWithPassword({
-      email: process.env.QA_OWNER_EMAIL!,
-      password: process.env.QA_OWNER_PASSWORD!,
-    });
+  // qa-owner es owner en Ituzaingó y encargado en Norte: el mismo usuario y la
+  // misma ruta dan distinto resultado según el local activo.
+  describe('el rol sale del local activo (qa-owner en /dashboard/pnl)', () => {
+    let sessionCookie: string;
 
-    expect(authErr).toBeNull();
-    const session = authData.session!;
-    const base64Session = 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64');
-    const projectRef = 'egjxyskqhnmuqwkrbshu';
-    const cookieName = `sb-${projectRef}-auth-token`;
+    beforeAll(async () => {
+      const { data, error } = await createClient(supaUrl, supaAnonKey).auth.signInWithPassword({
+        email: process.env.QA_OWNER_EMAIL!,
+        password: process.env.QA_OWNER_PASSWORD!,
+      });
+      expect(error).toBeNull();
+      const base64Session = 'base64-' + Buffer.from(JSON.stringify(data.session!)).toString('base64');
+      sessionCookie = `sb-egjxyskqhnmuqwkrbshu-auth-token=${encodeURIComponent(base64Session)}`;
+    }, 30_000);
 
-    // 1. Operando explícitamente con cookie encargado: debe rebotar en /dashboard/pnl (307)
-    const reqEncargado = new NextRequest('http://localhost:3000/dashboard/pnl', {
-      headers: {
-        cookie: `${cookieName}=${encodeURIComponent(base64Session)}; faro_role=encargado`,
-      },
-    });
-    const resEncargado = await proxy(reqEncargado);
-    expect(resEncargado.status, 'Como encargado en Sucursal Norte debe recibir 307 al intentar entrar a /dashboard/pnl').toBe(307);
-    expect(resEncargado.headers.get('location')).toMatch(/\/role-select$/);
+    const goToPnl = (cookies: string) =>
+      proxy(new NextRequest('http://localhost:3000/dashboard/pnl', {
+        headers: { cookie: `${sessionCookie}; ${cookies}` },
+      }));
 
-    // 2. Operando explícitamente con cookie owner: ingresa con 200
-    const reqOwner = new NextRequest('http://localhost:3000/dashboard/pnl', {
-      headers: {
-        cookie: `${cookieName}=${encodeURIComponent(base64Session)}; faro_role=owner`,
-      },
-    });
-    const resOwner = await proxy(reqOwner);
-    expect(resOwner.status, 'Como owner en Demo Ituzaingó debe recibir 200 en /dashboard/pnl').toBe(200);
-  });
+    it('control positivo: faro_location = Ituzaingó → 200', async () => {
+      const res = await goToPnl(`faro_role=owner; faro_location=${LOC_ITUZAINGO}`);
+      expect(res.status).toBe(200);
+    }, 15_000);
 
-  // 🔴 P0-B confirmado 14/ago — pasa a it() cuando se arregle proxy.ts (Sprint 2)
-  it.fails('usuario multi-rol: no debe heredar permisos de owner en locations donde solo es encargado (🔴 P0-B)', async () => {
-    const supa = createClient(supaUrl, supaAnonKey);
-    const { data: authData, error: authErr } = await supa.auth.signInWithPassword({
-      email: process.env.QA_OWNER_EMAIL!,
-      password: process.env.QA_OWNER_PASSWORD!,
-    });
+    it('faro_role no cambia el resultado: Ituzaingó con faro_role = encargado → 200', async () => {
+      const res = await goToPnl(`faro_role=encargado; faro_location=${LOC_ITUZAINGO}`);
+      expect(res.status).toBe(200);
+    }, 15_000);
 
-    expect(authErr).toBeNull();
-    const session = authData.session!;
-    const base64Session = 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64');
-    const projectRef = 'egjxyskqhnmuqwkrbshu';
-    const cookieName = `sb-${projectRef}-auth-token`;
-    const norteLocationId = 'f203a8fe-fc04-40d8-bc08-3c7571b4c008';
+    it.each([
+      ['Norte (donde es encargado)',  `faro_role=owner; faro_location=${LOC_NORTE}`],
+      ['Tenant B (sin membership)',   `faro_role=owner; faro_location=${LOC_TENANT_B}`],
+      ['ausente',                     'faro_role=owner'],
+      ['mal formado',                 'faro_role=owner; faro_location=no-es-un-uuid'],
+    ])('faro_location %s → 307 a /role-select', async (_caso, cookies) => {
+      const res = await goToPnl(cookies);
+      expect(res.status).toBe(307);
+      expect(res.headers.get('location')).toMatch(/\/role-select$/);
+    }, 15_000);
 
-    // El usuario intenta acceder al P&L de Sucursal Norte (donde es ENCARGADO) enviando cookie faro_role=owner
-    // El sistema DEBERÍA rechazarlo con 307 porque en Norte no tiene membresía owner.
-    // Actualmente proxy.ts NO valida location_id y retorna 200 (🔴 Falla esperada por P0-B).
-    const req = new NextRequest(`http://localhost:3000/dashboard/pnl?location_id=${norteLocationId}`, {
-      headers: {
-        cookie: `${cookieName}=${encodeURIComponent(base64Session)}; faro_role=owner`,
-      },
-    });
-
-    const res = await proxy(req);
-    expect(
-      res.status,
-      '🔴 P0-B: Un usuario que es solo encargado en Sucursal Norte no debe acceder a /dashboard/pnl enviando cookie owner de otra sucursal'
-    ).toBe(307);
-    expect(res.headers.get('location')).toMatch(/\/role-select$/);
+    it('control positivo: Norte sí entra a una ruta permitida para encargado → 200', async () => {
+      const res = await proxy(new NextRequest('http://localhost:3000/dashboard/owner/v2', {
+        headers: { cookie: `${sessionCookie}; faro_role=encargado; faro_location=${LOC_NORTE}` },
+      }));
+      expect(res.status).toBe(200);
+    }, 15_000);
   });
 });
-
