@@ -75,6 +75,12 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-6 · administra
     await svc.auth.admin.deleteUser(adminId)
   }, 30_000)
 
+  it('rechazar una lectura directa grande no agota el tiempo de la base', async () => {
+    const started = Date.now()
+    expect(await reads(users.B_OWNER, DEMO)).toEqual(NONE)
+    expect(Date.now() - started).toBeLessThan(5_000)
+  }, 15_000)
+
   it('sin doble verificación no ve ni hace nada', async () => {
     expect((await admin.rpc('is_platform_admin')).data).toBe(false)
     expect((await admin.rpc('platform_client_status')).error?.code).toBe('42501')
@@ -92,7 +98,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-6 · administra
     expect(data.filter((r: { location_id: string | null }) => r.location_id)).toHaveLength(count!)
     expect(Object.keys(data[0]).sort()).toEqual([
       'alta', 'cliente', 'configurado', 'errores_sesion_7d', 'local', 'location_id', 'org_id', 'plan',
-      'sin_acceso_7d', 'ultima_carga', 'ultimo_mes_pnl', 'ultimo_uso', 'usuarios_activos',
+      'sin_acceso_7d', 'ultima_carga', 'ultimo_uso', 'usuarios_activos',
     ])
     expect(await reads(admin, DEMO)).toEqual(NONE)
   }, 20_000)
