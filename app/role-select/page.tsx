@@ -5,6 +5,7 @@ import { ChevronRight, History, Store } from 'lucide-react'
 import { trackUsage } from '@/lib/usage'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
+import { ROLE_LABELS } from '@/lib/role-labels'
 import type { Membership, Role } from '@/types/auth'
 
 // BACKGROUND
@@ -160,7 +161,7 @@ function LocationCard({ membership, isLast, onClick }: LocationCardProps) {
           {locationName(membership)}
         </span>
         <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <span className="font-medium text-white/75">{membership.role.toUpperCase()}</span>
+          <span className="font-medium text-white/75">{ROLE_LABELS[membership.role]}</span>
           {isLast && (
             <span className="inline-flex items-center gap-1.5 text-[#ffad59]">
               <History aria-hidden size={15} />
