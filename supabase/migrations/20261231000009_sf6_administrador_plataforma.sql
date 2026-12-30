@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS public.support_sessions (
   started_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   ended_at   timestamptz,
-  CONSTRAINT support_sessions_reason_check CHECK (length(btrim(reason)) BETWEEN 10 AND 500),
+  -- El dueño lo lee: al menos 10 letras o números, no solo espacios o signos.
+  CONSTRAINT support_sessions_reason_check CHECK (
+    length(regexp_replace(reason, '[^[:alnum:]]', '', 'g')) >= 10 AND length(reason) <= 500),
   CONSTRAINT support_sessions_duration_check CHECK (
     expires_at > started_at AND expires_at <= started_at + interval '2 hours')
 );
@@ -84,10 +86,11 @@ CREATE OR REPLACE FUNCTION public.has_support_access(p_location_id uuid)
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  SELECT public.is_platform_admin() AND EXISTS (
+  SELECT COALESCE(auth.jwt() ->> 'aal', '') = 'aal2' AND EXISTS (
     SELECT 1
     FROM support_sessions s
-    JOIN locations l ON l.org_id = s.org_id
+    JOIN platform_admins a ON a.user_id = s.admin_id AND a.is_active
+    JOIN locations l       ON l.org_id = s.org_id
     WHERE l.id = p_location_id
       AND s.admin_id = auth.uid()
       AND s.ended_at IS NULL
@@ -97,35 +100,56 @@ $function$;
 
 -- Estas dos funciones solo deciden lecturas. Las escrituras usan user_has_write_role(),
 -- que no cambia: el soporte no modifica nada.
+--
+-- Las políticas las evalúan fila por fila: en plpgsql el plan se guarda entre llamadas, y
+-- quien no pasó la doble verificación ni llega a consultar el soporte.
 CREATE OR REPLACE FUNCTION public.user_has_membership(p_location_id uuid)
  RETURNS boolean
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  SELECT EXISTS (
+BEGIN
+  IF EXISTS (
     SELECT 1
     FROM memberships m
     WHERE m.user_id     = auth.uid()
       AND m.is_active    = true
       AND m.location_id  = p_location_id
-  ) OR public.has_support_access(p_location_id);
+  ) THEN
+    RETURN true;
+  END IF;
+
+  IF COALESCE(auth.jwt() ->> 'aal', '') <> 'aal2' THEN
+    RETURN false;
+  END IF;
+  RETURN public.has_support_access(p_location_id);
+END;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.user_can_read_financials(p_location_id uuid)
  RETURNS boolean
- LANGUAGE sql
+ LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  SELECT EXISTS (
+BEGIN
+  IF EXISTS (
     SELECT 1
     FROM memberships m
     WHERE m.user_id     = auth.uid()
       AND m.is_active    = true
       AND m.location_id  = p_location_id
       AND m.role IN ('owner', 'manager', 'super_admin')  -- == pestaña P&L
-  ) OR public.has_support_access(p_location_id);
+  ) THEN
+    RETURN true;
+  END IF;
+
+  IF COALESCE(auth.jwt() ->> 'aal', '') <> 'aal2' THEN
+    RETURN false;
+  END IF;
+  RETURN public.has_support_access(p_location_id);
+END;
 $function$;
 
 DROP POLICY IF EXISTS support_sessions_select ON public.support_sessions;
@@ -178,7 +202,8 @@ BEGIN
 END;
 $function$;
 
--- Estado por local, sin montos ni cantidades del negocio.
+-- Estado por local, sin montos ni cantidades del negocio. No consulta financial_results:
+-- esa tabla se lee solo con user_can_read_financials().
 CREATE OR REPLACE FUNCTION public.platform_client_status()
  RETURNS TABLE(
   org_id              uuid,
@@ -190,7 +215,6 @@ CREATE OR REPLACE FUNCTION public.platform_client_status()
   usuarios_activos    bigint,
   ultimo_uso          timestamptz,
   ultima_carga        timestamptz,
-  ultimo_mes_pnl      text,
   configurado         boolean,
   sin_acceso_7d       bigint,
   errores_sesion_7d   bigint
@@ -210,7 +234,6 @@ BEGIN
     (SELECT count(*) FROM memberships m WHERE m.location_id = l.id AND m.is_active),
     (SELECT max(u.created_at) FROM usage_events u WHERE u.location_id = l.id),
     (SELECT max(f.last_upload) FROM data_freshness f WHERE f.location_id = l.id),
-    (SELECT max(r.periodo) FROM financial_results r WHERE r.location_id = l.id),
     EXISTS (SELECT 1 FROM location_business_config c WHERE c.location_id = l.id),
     (SELECT count(*) FROM usage_events u WHERE u.location_id = l.id AND u.event = 'sin_acceso'
        AND u.created_at > now() - interval '7 days'),

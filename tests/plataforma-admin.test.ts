@@ -103,7 +103,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-6 · administra
     expect(await reads(admin, DEMO)).toEqual(NONE)
   }, 20_000)
 
-  it.each([['motivo corto', 30, 'ver'], ['más de dos horas', 121, REASON], ['cero minutos', 0, REASON]])(
+  it.each([['motivo corto', 30, 'ver'], ['motivo en blanco', 30, '\t\n\u00a0 '.repeat(5)], ['motivo sin palabras', 30, '. - . - . - . -'], ['más de dos horas', 121, REASON], ['cero minutos', 0, REASON]])(
     'rechaza una sesión con %s', async (_, minutes, reason) => {
       expect((await start(DEMO_ORG, minutes, reason)).error?.code).toBe('23514')
       expect(await reads(admin, DEMO)).toEqual(NONE)
