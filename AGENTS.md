@@ -27,10 +27,13 @@ verifica Tano (pantalla).
    vía. Leer PROD: solo con los scripts de solo lectura documentados
    (scripts/README.md y scripts/estado-real.ts) y solo cuando Tano lo pida en esa
    tarea. Si un comando apunta a PROD fuera de ese caso, abortá.
-4. STG es egjxyskqhnmuqwkrbshu. Antes de cualquier prueba o escritura:
+4. STG es egjxyskqhnmuqwkrbshu. Antes de correr a mano cualquier prueba, consulta o
+   escritura que se conecte a STG:
    node --env-file=.env.local --import tsx scripts/assert-stg.ts
-   Valida solo el archivo que le pasás: usá ese mismo --env-file en el comando que
-   sigue. Toda escritura a STG se registra en el body del PR: tabla, id, valores, y
+   Valida el entorno de su propio proceso, no el del comando que sigue: corré ese
+   comando en la misma shell y con el mismo --env-file. Una variable ya exportada le
+   gana al archivo. No aplica a tests unitarios sin conexión ni al CI, que fija STG
+   en sus workflows. Toda escritura a STG se registra en el body del PR: tabla, id, valores, y
    si queda permanente o cómo se limpió.
 5. CREDENCIALES. Leelas de .env* y .env.stg-test-users. Nunca las imprimas ni las
    escribas en código, logs, commits o PRs.
@@ -42,6 +45,8 @@ verifica Tano (pantalla).
    Ningún agente mergea. develop y main nunca se borran.
 7. GATES. "Verde en local" no es "verde en CI". Nunca saltees ni silencies un
    check. Si el CI está rojo, reportalo y frená: la decisión de avanzar es de Tano.
+   Vale también para "Dependency Audit (non-blocking)": no bloquea el merge en
+   GitHub, pero a vos sí te frena.
    El rojo tiene que significar "hacé algo".
 8. FUERA DE ALCANCE: se reporta en el PR, no se toca. Excepción: regla 12.
 9. El trabajo no existe hasta que está commiteado y pusheado. El body del PR es la
@@ -101,8 +106,11 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - No tocás auth, memberships, RLS, migraciones ni estas rutas:
   proxy.ts, lib/api-auth.ts, lib/page-access.ts, lib/authz.ts, app/api/**,
   providers/AuthProvider.tsx, src/lib/upload/pipeline/**, .github/workflows/**.
-- En cualquier otro archivo, tampoco cambiás quién puede ver o hacer algo (roles,
-  tabs, módulos, botones restringidos). Si tu tarea lo necesita, frená y pedilo.
+- En cualquier otro archivo podés cambiar lo visual, pero no quién puede ver o hacer
+  algo. Si tu tarea lo necesita, frená y pedilo. Bloques protegidos hoy:
+  canAccessModule y su uso (app/role-select/page.tsx), TABS[].allowedRoles,
+  visibleTabs y el botón de conciliación (app/dashboard/owner/v2/page.tsx),
+  canWrite (app/dashboard/upload/page.tsx).
 - No tocás los tests que vigilan permisos.
 - Backend primero. Si la UI necesita un contrato (RPC, endpoint) que no está en
   origin/develop, frená y pedilo. Nunca dupliques lógica de negocio en React: se
@@ -119,7 +127,7 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - El criterio de aceptación se pasa TEXTUAL, sin resumirlo ni ablandarlo.
 - El pedido a Codex empieza por el modo ("Sos Codex en modo QA").
 - Quien verifica trabaja en solo lectura, salvo que el pedido diga otra cosa.
-- El veredicto se publica completo y sin editar en el PR, firmado [Codex QA] o
+- El veredicto lo publica quien llamó, completo y sin editar, en el PR, firmado [Codex QA] o
   [Claude Code review]. Excepción: si detalla una vulnerabilidad abierta, no se
   publica; se le muestra a Tano (regla 12).
 - Máximo 2 rondas. Sin acuerdo: frenar y elevar a Tano las dos posturas.
