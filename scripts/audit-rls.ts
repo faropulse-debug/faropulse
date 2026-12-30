@@ -20,7 +20,7 @@ type ExpectedTable = { rls: boolean; policies: string[] }
 const EXPECTED: Record<string, ExpectedTable> = {
   calendar_context:  { rls: true, policies: ['calendar_context_select'] },
   financial_results: { rls: true, policies: ['financial_results_select'] },
-  location_pos_config: { rls: true, policies: ['location_pos_config_delete', 'location_pos_config_insert', 'location_pos_config_select'] },
+  location_pos_config: { rls: true, policies: ['location_pos_config_select'] },
   locations:         { rls: true, policies: ['locations_select_own_location'] },
   memberships:       { rls: true, policies: ['memberships_select_own'] },
   organizations:     { rls: true, policies: ['organizations_select_own'] },
