@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getSupabase } from '@/lib/supabase'
-import { trackFirstNumber, trackUsage } from '@/lib/usage'
+import { trackUsage } from '@/lib/usage'
 import { logger } from '@/lib/logger'
 import { type VentaCanal }      from '@/src/lib/canal-helpers'
 import { type VentaFamilia }    from '@/src/lib/familia-helpers'
@@ -171,8 +171,6 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
       })
       loadedForRef.current = locationId
       setLastUpdated(new Date())
-      // Las ventas son la base del tablero: sin ellas, lo que se ve son ceros.
-      if (safeArr(results[2], 'get_ventas_mensuales').length > 0) trackFirstNumber(locationId)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error desconocido'
       logger.error('[useDashboardData] unexpected error:', msg)
