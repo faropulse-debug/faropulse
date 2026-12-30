@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Permisos de la base con sesiones reales contra STG (S2-12, S2-13, S2-14).
+// Permisos de la base con sesiones reales contra STG (S2-12, S2-13, S2-14, S2-15).
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -14,7 +14,7 @@ type Actor = typeof ACTORS[number]
 
 const READS_PNL: readonly Actor[] = ['OWNER', 'MANAGER']
 const WRITE_TABLES = [
-  'financial_results', 'product_prices', 'recipes', 'sales_documents',
+  'financial_results', 'location_pos_config', 'product_prices', 'recipes', 'sales_documents',
   'sales_items', 'stock_movements', 'upload_events', 'uploads',
 ]
 
@@ -75,6 +75,44 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('Permisos en la bas
     expect(error).toBeNull()
     expect(data!.map(l => l.id).sort()).toEqual([...expected].sort())
   }, 15_000)
+
+  describe.each(ACTORS)('objetos del servidor · %s', actor => {
+    it('no lee daily_sales_summary', async () => {
+      const { error } = await clients[actor].from('daily_sales_summary').select('*').limit(1)
+      expect(error?.code).toBe('42501')
+    }, 15_000)
+
+    // Sin hashes ni filas: aunque se ejecutara, no escribe nada.
+    it('no ejecuta commit_upload', async () => {
+      const { error } = await clients[actor].rpc('commit_upload', {
+        p_table: 'sales_documents', p_location_id: DEMO, p_hash_column: 'ticket_hash', p_hashes: [], p_rows: [],
+      })
+      expect(error?.code).toBe('42501')
+    }, 15_000)
+  })
+
+  describe.each(ACTORS.filter(a => a !== 'ANON'))('perfil propio · %s', actor => {
+    async function own() {
+      const { data, error } = await clients[actor].from('profiles').select('*').single()
+      if (error) throw new Error(`Perfil de ${actor}: ${error.code}`)
+      return data
+    }
+
+    // Reescribe el nombre que ya tiene.
+    it('edita su nombre', async () => {
+      const { id, full_name } = await own()
+      const { data, error } = await clients[actor].from('profiles').update({ full_name }).eq('id', id).select('full_name')
+      expect(error).toBeNull()
+      expect(data).toEqual([{ full_name }])
+    }, 15_000)
+
+    // Con los valores que ya tiene: aunque se permitiera, no cambia nada.
+    it.each(['role', 'org_id', 'location_id', 'email', 'id'])('no edita %s', async column => {
+      const profile = await own()
+      const { error } = await clients[actor].from('profiles').update({ [column]: profile[column] }).eq('id', profile.id)
+      expect(error?.code).toBe('42501')
+    }, 15_000)
+  })
 
   // Alta incompleta y baja de un id inexistente: aunque se permitieran, no tocan datos.
   describe.each(ACTORS)('escritura directa rechazada · %s', actor => {
