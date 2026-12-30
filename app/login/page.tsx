@@ -370,7 +370,7 @@ function LoginFormInner() {
         setLoading(false)
         return
       }
-      trackLogin()
+      trackLogin(data.user.id)
       const list = memberships ?? []
       const { getRedirectPath } = await import('@/lib/redirectAfterLogin')
       router.push(getRedirectPath(list))

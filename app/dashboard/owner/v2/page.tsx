@@ -1,16 +1,16 @@
 'use client'
 
-import { useEffect, useRef, useState, Suspense } from 'react'
+import { useEffect, useState, Suspense } from 'react'
 import Link                              from 'next/link'
 import { useSearchParams }               from 'next/navigation'
 import { useAuth }                       from '@/hooks/useAuth'
 import type { Role }                     from '@/types/auth'
 import { DashboardFiltersProvider }      from '@/src/context/dashboard-filters'
-import { DashboardDataProvider, useDashboardDataCtx } from '@/providers/DashboardDataProvider'
+import { DashboardDataProvider } from '@/providers/DashboardDataProvider'
 import { WidgetError }                   from '@/src/components/widgets'
 import { CUCINAGO_INTEGRATION_ENABLED }  from '@/lib/feature-flags'
 import { WRITE_ROLES }                   from '@/lib/authz'
-import { hasFigure, trackFirstNumber, trackUsage } from '@/lib/usage'
+import { trackUsage } from '@/lib/usage'
 import {
   getEnabledWidgets,
   type WidgetCategory,
@@ -66,25 +66,6 @@ function WidgetSlot({ widget, locationId }: { widget: WidgetConfig; locationId: 
 
 function TabContent({ categories, locationId }: { categories: WidgetCategory[]; locationId: string }) {
   const widgets = getEnabledWidgets().filter(w => categories.includes(w.category))
-  const gridRef = useRef<HTMLDivElement>(null)
-  const { data } = useDashboardDataCtx()
-  const hasRows = data !== null && Object.values(data).some(rows => rows.length > 0)
-
-  useEffect(() => {
-    // Sin filas (cargando, consultas caídas o local vacío) algunos widgets dibujan
-    // ceros: no cuentan.
-    const grid = gridRef.current
-    if (!grid || !hasRows) return
-    const check = () => {
-      if (!hasFigure(grid.innerText)) return
-      observer.disconnect()
-      trackFirstNumber(locationId)
-    }
-    const observer = new MutationObserver(check)
-    observer.observe(grid, { childList: true, subtree: true, characterData: true })
-    check()
-    return () => observer.disconnect()
-  }, [locationId, hasRows])
 
   if (widgets.length === 0) {
     return (
@@ -99,7 +80,7 @@ function TabContent({ categories, locationId }: { categories: WidgetCategory[]; 
   }
 
   return (
-    <div ref={gridRef} style={{
+    <div style={{
       display:             'grid',
       gridTemplateColumns: 'repeat(12, 1fr)',
       gap:                 '16px',

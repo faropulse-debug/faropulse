@@ -18,3 +18,6 @@ export const LOCATION_EVENTS: readonly UsageEvent[] = ['local_elegido', 'pestana
 
 /** Tope del tiempo al primer número: más que esto, la persona se fue a otra cosa. */
 export const MAX_FIRST_NUMBER_MS = 1_800_000
+
+/** Un error de sesión guardado en el navegador conserva su fecha hasta este límite. */
+export const MAX_ERROR_AGE_MS = 30 * 86_400_000

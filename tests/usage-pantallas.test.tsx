@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Answer = { data: unknown; error: { message: string; status?: number } | null }
 let answer: Answer
+let byRpc: Record<string, Answer>
 const refreshSession = vi.fn(async () => ({}))
 const db = {
-  rpc: async () => answer,
+  rpc: async (name: string) => byRpc[name] ?? answer,
   auth: { refreshSession, signInWithPassword: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
   from: () => ({ select: () => ({ eq: () => ({ eq: async () => answer }) }) }),
 }
@@ -45,8 +46,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', fetchMock)
-  // jsdom no implementa innerText.
-  Object.defineProperty(HTMLElement.prototype, 'innerText', { configurable: true, get() { return this.textContent } })
+  byRpc = {}
+  localStorage.clear()
   sessionStorage.setItem('faro_login_at', String(Date.now() - 1000))
 })
 afterEach(async () => {
@@ -54,10 +55,9 @@ afterEach(async () => {
   container.remove()
   vi.unstubAllGlobals()
   sessionStorage.clear()
-  delete (HTMLElement.prototype as { innerText?: string }).innerText
 })
 
-describe('S2-16 · el primer número exige datos', () => {
+describe('S2-16 · el primer número exige que lleguen las ventas', () => {
   const dashboard = async () => {
     await render(<DashboardPage />)
     expect(container.textContent).toContain('$ 0 · 0%')
@@ -75,16 +75,46 @@ describe('S2-16 · el primer número exige datos', () => {
     expect(events()).toEqual(['pestana'])
   })
 
+  it('con P&L y sin ventas no lo registra', async () => {
+    answer = { data: [], error: null }
+    byRpc = { get_financial_results: { data: [{ monto: 1 }], error: null } }
+    await dashboard()
+    expect(events()).toEqual(['pestana'])
+  })
+
+  it('si falla la consulta de ventas no lo registra, aunque las demás respondan', async () => {
+    answer = { data: [{ ventas: 1 }], error: null }
+    byRpc = { get_ventas_mensuales: { data: null, error: { message: 'caída' } } }
+    await dashboard()
+    expect(events()).toEqual(['pestana'])
+  })
+
+  it('si el servidor ya no reconoce la sesión, el error sale en el próximo ingreso', async () => {
+    localStorage.setItem('faro_usage_user', 'u1')
+    fetchMock.mockImplementation(async () => new Response(null, { status: 401 }))
+    answer = { data: null, error: { message: 'JWT expired', status: 401 } }
+    await dashboard()
+    await act(async () => root.unmount())
+    container.remove()
+
+    fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 204 }))
+    answer = { data: [], error: null }
+    await login()
+    expect(sent()).toEqual([
+      { event: 'ingreso' },
+      { event: 'error_sesion', location_id: 'l1', detail: 'sesion', at: expect.any(Number) },
+    ])
+  })
+
   it('con la sesión vencida registra el error y no el número', async () => {
     answer = { data: null, error: { message: 'JWT expired', status: 401 } }
     await dashboard()
     expect(refreshSession).toHaveBeenCalled()
-    expect(sent().filter(e => e.event !== 'pestana')).toEqual([{ event: 'error_sesion', location_id: 'l1', detail: 'sesion' }])
+    expect(sent().filter(e => e.event !== 'pestana')).toEqual([{ event: 'error_sesion', location_id: 'l1', detail: 'sesion', at: expect.any(Number) }])
   })
 })
 
-it('S2-16 · el ingreso que no puede leer los locales registra el error', async () => {
-  answer = { data: null, error: { message: 'caída' } }
+async function login() {
   await render(<LoginPage />)
   const type = (selector: string, value: string) => {
     const input = container.querySelector<HTMLInputElement>(selector)!
@@ -94,6 +124,11 @@ it('S2-16 · el ingreso que no puede leer los locales registra el error', async 
   await act(async () => { type('input[type=email]', 'a@faropulse.test'); type('input[type=password]', 'x') })
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   await settle()
+}
+
+it('S2-16 · el ingreso que no puede leer los locales registra el error', async () => {
+  answer = { data: null, error: { message: 'caída' } }
+  await login()
   expect(container.textContent).toContain('Error al cargar membresías')
-  expect(sent()).toEqual([{ event: 'error_sesion', detail: 'locales' }])
+  expect(sent()).toEqual([{ event: 'error_sesion', detail: 'locales', at: expect.any(Number) }])
 })
