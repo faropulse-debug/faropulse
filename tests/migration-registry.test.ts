@@ -33,14 +33,23 @@ describe('S2-5 · registro de migraciones', () => {
   })
 
   it.each(['COMMIT;', 'begin;', 'ROLLBACK;', 'COMMIT WORK;', 'END TRANSACTION;', 'end;', 'ABORT;', 'START TRANSACTION;',
-    'SELECT 1; COMMIT;', "SELECT 'x'; /* y */ COMMIT AND CHAIN;", 'SELECT 1; COMMIT', 'CREATE INDEX CONCURRENTLY i ON t (c);'])(
+    'SELECT 1; COMMIT;', "SELECT 'x'; /* y */ COMMIT AND CHAIN;",
+    'SELECT 1; /* externo /* interno */ fin */ COMMIT;', 'SELECT 1; /* externo /* interno */ fin */ END TRANSACTION;',
+    "SELECT '/*'; COMMIT; SELECT '*/';", "/* ' */ COMMIT; /* ' */", 'SELECT 1; COMMIT', 'CREATE INDEX CONCURRENTLY i ON t (c);'])(
     'rechaza una migración con "%s"', sql => expect(() => buildTransaction([file('3', sql)])).toThrow(/propia transacción/))
 
-  it.each(['DO $$ BEGIN PERFORM 1; END $$;', "SELECT 'a; COMMIT;';", '-- COMMIT;\nSELECT 1;', 'SELECT CASE WHEN true THEN 1 END;'])(
+  it.each(['DO $$ BEGIN PERFORM 1; END $$;', "SELECT 'a; COMMIT;';", '-- COMMIT;\nSELECT 1;', '/* a /* b */ ; COMMIT; */ SELECT 1;', 'SELECT CASE WHEN true THEN 1 END;'])(
     'acepta "%s"', sql => expect(() => buildTransaction([file('3', sql)])).not.toThrow())
 
-  it('lo que ya estaba queda verificado y sin fecha', () => {
-    expect(buildBackfill([A])).toContain(`('1', 'm1', '${A.sha256}', NULL, 'verificada')`)
+  it('recuerda la transacción al empezar y la compara antes de registrar cada una', () => {
+    const sql = buildTransaction([A, B])
+    const parts = ["set_config('faro.transaccion'", A.sql, "La migración 1 cerró", "VALUES ('1'", B.sql, "La migración 2 cerró", "VALUES ('2'"]
+    const order = parts.map(p => { expect(sql.split(p)).toHaveLength(2); return sql.indexOf(p) })
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+  })
+
+  it('lo anterior al registro queda como heredado, sin verificar y sin fecha', () => {
+    expect(buildBackfill([A])).toContain(`('1', 'm1', '${A.sha256}', NULL, 'heredada, sin verificar')`)
   })
 
   it('todas las migraciones del repo tienen versión única y se pueden registrar', () => {
