@@ -127,6 +127,8 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - No te auto-aprobás: tu PR lo revisa Claude Code y lo verifica Tano.
 
 ## Traspaso entre agentes
+- Al empezar cada tanda: bash scripts/check-agentes.sh. Si sale en rojo, resolvé lo
+  que indica antes de seguir; lo que no puedas resolver vos, reportalo a Tano.
 - Quien construye llama al otro para verificar. Tano no copia y pega.
 - El criterio de aceptación se pasa TEXTUAL, sin resumirlo ni ablandarlo.
 - El pedido a Codex empieza por el modo ("Sos Codex en modo QA").
