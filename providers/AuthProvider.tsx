@@ -2,9 +2,11 @@
 
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
+import { usePathname } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase'
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { logger } from '@/lib/logger'
+import { setUsageUser, trackSessionError } from '@/lib/usage'
 import type { AuthUser, Membership, Role } from '@/types/auth'
 
 const STORAGE_KEY    = 'faro_active_membership'
@@ -13,6 +15,13 @@ const LAST_LOCATION_KEY = 'faro_last_location'
 const LOCATION_ERROR = 'No pudimos cargar tu local. Recargá la página.'
 const LOAD_ERROR     = 'No pudimos cargar tus locales. Revisá tu conexión y probá de nuevo.'
 const SESSION_ERROR  = 'No pudimos confirmar tu sesión. Probá de nuevo o volvé a ingresar.'
+
+/** Cómo figura cada error en el registro de uso. */
+const ERROR_DETAIL: Record<string, string> = {
+  [SESSION_ERROR]:  'sesion',
+  [LOAD_ERROR]:     'locales',
+  [LOCATION_ERROR]: 'local_sin_configurar',
+}
 
 /** Longest a visitor waits on 'loading' / 'resolving' before it becomes 'error'. */
 const RESOLVE_TIMEOUT_MS = 8_000
@@ -224,6 +233,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Captured synchronously before deferring so ordering is preserved
       // across rapid consecutive events.
       const callId = ++lastCallId
+      setUsageUser(session.user.id)
       if (!userRef.current) wait('loading', LOAD_ERROR)
 
       queueMicrotask(async () => {
@@ -324,6 +334,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  // El error se registra cuando se ve. /login no lo muestra: si la persona sale de ahí con
+  // la carga fallida, lo ve en la pantalla siguiente.
+  const isLogin = usePathname() === '/login'
+  useEffect(() => {
+    if (error && !isLogin) trackSessionError(ERROR_DETAIL[error])
+  }, [error, isLogin])
+
   // ── Derived values ──────────────────────────────────────────────────────────
 
   const isLoading = status === 'loading' || status === 'resolving'
@@ -361,6 +378,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(STORAGE_KEY)
     }
     clearActiveCookies()
+    setUsageUser(null)
     try {
       await getSupabase().auth.signOut()
     } finally {

@@ -3,7 +3,7 @@
 import { useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase'
-import { trackUsage } from '@/lib/usage'
+import { trackLogin, trackSessionError } from '@/lib/usage'
 import { Eye, EyeOff, Bell, BarChart2, Compass, Globe, Linkedin, Instagram, X, ArrowRight } from 'lucide-react'
 
 // ─── BOKEH & PARTICLE DATA ────────────────────────────────────────────────────
@@ -359,17 +359,18 @@ function LoginFormInner() {
         setLoading(false)
         return
       }
+      trackLogin(data.user.id)
       const { data: memberships, error: membError } = await supabase
         .from('memberships')
         .select('*, organization:organizations(id, name, slug, plan)')
         .eq('user_id', data.user.id)
         .eq('is_active', true)
       if (membError) {
+        trackSessionError('locales')
         setError('Error al cargar membresías: ' + membError.message)
         setLoading(false)
         return
       }
-      trackUsage('ingreso')
       const list = memberships ?? []
       const { getRedirectPath } = await import('@/lib/redirectAfterLogin')
       router.push(getRedirectPath(list))

@@ -8,7 +8,7 @@ import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 
 // Mock next/navigation
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({
+  usePathname: () => '/role-select', useRouter: () => ({
     push: vi.fn(),
     replace: vi.fn(),
     prefetch: vi.fn(),

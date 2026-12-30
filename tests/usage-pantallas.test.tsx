@@ -2,19 +2,28 @@ import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-type Answer = { data: unknown; error: null }
+type Answer = { data: unknown; error: { message: string; status?: number } | null }
 let answer: Answer
+/** Respuestas distintas de `answer`, por consulta. */
+let byRpc: Record<string, Answer | Promise<Answer>>
+let pathname: string
+let emit: (event: string, session: unknown) => void
+const refreshSession = vi.fn(async () => ({}))
 const db = {
-  rpc: async () => answer,
-  auth: { signInWithPassword: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
-  from: () => ({ select: () => ({ eq: () => ({ eq: async () => answer }) }) }),
+  rpc: async (name: string) => byRpc[name] ?? answer,
+  auth: {
+    refreshSession,
+    onAuthStateChange: (cb: typeof emit) => { emit = cb; return { data: { subscription: { unsubscribe: () => {} } } } },
+    signInWithPassword: async () => ({ data: { user: { id: 'u1' } }, error: null }),
+  },
+  from: () => ({ select: () => ({ eq: () => ({ eq: async () => answer, single: async () => answer }) }) }),
 }
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => db }));
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: null, isLoading: false, error: null, locationId: 'l1', role: 'owner' }),
 }));
 vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => pathname, useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: vi.fn() }),
 }));
 vi.mock('@/src/lib/widget-registry', () => ({
   getEnabledWidgets: () => [{
@@ -24,6 +33,7 @@ vi.mock('@/src/lib/widget-registry', () => ({
 
 import DashboardPage from '@/app/dashboard/owner/v2/page'
 import LoginPage from '@/app/login/page'
+import { AuthProvider } from '@/providers/AuthProvider'
 
 let root: Root, container: HTMLElement
 /** Dibuja y deja que terminen las consultas simuladas. */
@@ -42,6 +52,11 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', fetchMock)
+  byRpc = {}
+  pathname = '/dashboard/owner/v2'
+  localStorage.clear()
+  localStorage.setItem('faro_usage_user', 'u1')
+  sessionStorage.setItem('faro_login_at', String(Date.now() - 1000))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -55,8 +70,34 @@ it('S2-16 · abrir el tablero registra la pestaña', async () => {
   expect(sent()).toEqual([{ event: 'pestana', location_id: 'l1', detail: 'operacion' }])
 })
 
-it('S2-16 · iniciar sesión registra el ingreso', async () => {
+it('S2-16 · el primer número sale cuando llegan las ventas, sin esperar al resto', async () => {
   answer = { data: [], error: null }
+  byRpc = { get_ventas_mensuales: { data: [{ ventas: 1 }], error: null }, get_daily_sales_full: new Promise(() => {}) }
+  await render(<DashboardPage />)
+  expect(sent().map(e => e.event).sort()).toEqual(['pestana', 'primer_numero'])
+})
+
+it.each<[string, Answer, Answer]>([
+  ['el local está vacío', { data: [], error: null }, { data: [], error: null }],
+  ['hay otros datos y no ventas', { data: [{ monto: 1 }], error: null }, { data: [], error: null }],
+  ['falla la consulta de ventas', { data: [{ ventas: 1 }], error: null }, { data: null, error: { message: 'caída' } }],
+])('S2-16 · no hay primer número si %s', async (_, others, sales) => {
+  answer = others
+  byRpc = { get_ventas_mensuales: sales }
+  await render(<DashboardPage />)
+  expect(sent().map(e => e.event)).toEqual(['pestana'])
+})
+
+const ERROR = { event: 'error_sesion', at: expect.any(Number) }
+
+it('S2-16 · con la sesión vencida registra el error y no el número', async () => {
+  answer = { data: null, error: { message: 'JWT expired', status: 401 } }
+  await render(<DashboardPage />)
+  expect(refreshSession).toHaveBeenCalled()
+  expect(sent().filter(e => e.event !== 'pestana')).toEqual([{ ...ERROR, location_id: 'l1', detail: 'sesion' }])
+})
+
+async function login() {
   await render(<LoginPage />)
   const type = (selector: string, value: string) => {
     const input = container.querySelector<HTMLInputElement>(selector)!
@@ -66,5 +107,33 @@ it('S2-16 · iniciar sesión registra el ingreso', async () => {
   await act(async () => { type('input[type=email]', 'a@faropulse.test'); type('input[type=password]', 'x') })
   await act(async () => { container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) })
   await settle()
+}
+
+it('S2-16 · iniciar sesión registra el ingreso', async () => {
+  answer = { data: [], error: null }
+  await login()
   expect(sent()).toEqual([{ event: 'ingreso' }])
+})
+
+it('S2-16 · si no se pueden leer los locales, registra el ingreso y el error', async () => {
+  localStorage.clear() // primera vez en este navegador
+  answer = { data: null, error: { message: 'caída' } }
+  await login()
+  expect(container.textContent).toContain('Error al cargar membresías')
+  expect(sent()).toEqual([{ event: 'ingreso' }, { ...ERROR, detail: 'locales' }])
+})
+
+it('S2-16 · un error de carga durante el ingreso se registra al verlo, una sola vez', async () => {
+  answer = { data: null, error: { message: 'caída' } }
+  pathname = '/login'
+  await render(<AuthProvider><p /></AuthProvider>)
+  await act(async () => emit('SIGNED_IN', { user: { id: 'u1' } }))
+  await settle()
+  expect(sent()).toEqual([])
+  pathname = '/role-select'
+  await act(async () => root.render(<AuthProvider><p /></AuthProvider>))
+  expect(sent()).toEqual([{ ...ERROR, detail: 'locales' }])
+  pathname = '/dashboard/owner/v2'
+  await act(async () => root.render(<AuthProvider><p /></AuthProvider>))
+  expect(sent()).toHaveLength(1)
 })

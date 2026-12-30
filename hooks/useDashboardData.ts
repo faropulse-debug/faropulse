@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getSupabase } from '@/lib/supabase'
+import { trackFirstNumber, trackSessionError } from '@/lib/usage'
 import { logger } from '@/lib/logger'
 import { type VentaCanal }      from '@/src/lib/canal-helpers'
 import { type VentaFamilia }    from '@/src/lib/familia-helpers'
@@ -99,7 +100,11 @@ function runAllRPCs(locationId: string) {
   return Promise.allSettled([
     getSupabase().rpc('get_ventas_semana',         { p_location_id: locationId }),
     getSupabase().rpc('get_ventas_semanales',      { p_location_id: locationId }),
-    getSupabase().rpc('get_ventas_mensuales',      { p_location_id: locationId }),
+    // Las ventas son la base del tablero: cuando llegan se ve el primer número.
+    getSupabase().rpc('get_ventas_mensuales',      { p_location_id: locationId }).then((res: { error: unknown; data: unknown[] | null }) => {
+      if (!res.error && res.data?.length) trackFirstNumber(locationId)
+      return res
+    }),
     getSupabase().rpc('get_financial_results',     { p_location_id: locationId }),
     getSupabase().rpc('get_ventas_por_canal',      { p_location_id: locationId }),
     getSupabase().rpc('get_ventas_por_familia',    { p_location_id: locationId }),
@@ -149,6 +154,7 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
         results = await runAllRPCs(locationId)
         if (results.some(isAuthError)) {
           logger.warn('[useDashboardData] reintento también falló — dejando estado vacío')
+          trackSessionError('sesion', locationId)
           setError('Se cortó la sesión. Recargá la página para volver a entrar.')
         }
       }
