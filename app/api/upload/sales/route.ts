@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireMembership } from '@/lib/api-auth'
 import { WRITE_ROLES } from '@/lib/authz'
+import { getLocationOrgId } from '@/lib/location-org'
 import { getContract } from '@/src/lib/upload/contracts/registry'
 import { runUploadPipeline } from '@/src/lib/upload/pipeline/runPipeline'
 
@@ -18,15 +19,14 @@ export async function POST(req: NextRequest) {
   const { userId } = authResult
 
   const form  = await req.formData()
-  const file  = form.get('ventas') as File   | null
-  const orgId = form.get('org_id') as string | null
+  const file  = form.get('ventas') as File | null
 
-  if (!orgId) {
-    return NextResponse.json({ error: 'Falta org_id' }, { status: 400 })
-  }
   if (!file) {
     return NextResponse.json({ error: 'Se requiere al menos un archivo (ventas o items)' }, { status: 400 })
   }
+
+  const orgId = await getLocationOrgId(locationId)
+  if (orgId instanceof Response) return orgId
 
   const contract = getContract('maxirest-sales')!
   const dryRun   = req.nextUrl?.searchParams?.get('dry_run') === 'true'
