@@ -6,7 +6,7 @@ Objetivo: operar FARO-APP con separación real de ambientes para trabajar rápid
 
 ## 1) Arquitectura objetivo (simple y profesional)
 
-- **DEV (local):** `localhost:3000` + Supabase DEV.
+- **DEV (local):** `localhost:3000` + Supabase DEV. Excepción: las verificaciones de QA y de UI de los agentes corren en local contra Supabase STG (ver `AGENTS.md`).
 - **STG (staging):** Deploy de `develop` en Vercel (Preview con alias estable) + Supabase STG.
 - **PROD:** Deploy de `main` en Vercel + Supabase PROD.
 
@@ -30,7 +30,7 @@ Variables mínimas que debe tener FARO-APP:
 
 ### Matriz recomendada
 
-- **DEV local:** credenciales de Supabase DEV, `NEXT_PUBLIC_APP_ENV=development`
+- **DEV local:** credenciales de Supabase DEV (o STG, en la excepción de §1), `NEXT_PUBLIC_APP_ENV=development`
 - **STG (Vercel Preview/develop):** credenciales de Supabase STG, `NEXT_PUBLIC_APP_ENV=staging`
 - **PROD:** credenciales de Supabase PROD, `NEXT_PUBLIC_APP_ENV=production`
 
@@ -274,13 +274,13 @@ Si seguís esta guía, FARO-APP queda con:
 
 ## 11) Aislamiento de Agentes y Desarrolladores (Git Worktrees)
 
-Para evitar colisiones entre agentes concurrentes o tareas simultáneas sobre el directorio compartido, cada agente o tarea debe operar en su propio **Git Worktree** aislado.
+Para evitar colisiones entre agentes concurrentes o tareas simultáneas sobre el directorio compartido, cada agente trabaja en su propio clon (ver `AGENTS.md`). Las tareas en paralelo dentro de un mismo clon van cada una en su propio **Git Worktree** aislado.
 
-### Comando al arrancar cualquier agente o tarea:
+### Comando al arrancar una tarea en paralelo:
 
 ```bash
 # En Linux / macOS / Bash:
-./scripts/setup-worktree.sh feature/mi-tarea origin/develop
+bash scripts/setup-worktree.sh feature/mi-tarea origin/develop
 
 # En Windows / PowerShell:
 .\scripts\setup-worktree.ps1 -Branch feature/mi-tarea -BaseRef origin/develop
