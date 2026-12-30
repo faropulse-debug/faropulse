@@ -32,8 +32,12 @@ describe('S2-5 · registro de migraciones', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b))
   })
 
-  it.each(['COMMIT;', 'begin;', 'ROLLBACK;', 'CREATE INDEX CONCURRENTLY i ON t (c);'])(
+  it.each(['COMMIT;', 'begin;', 'ROLLBACK;', 'COMMIT WORK;', 'END TRANSACTION;', 'end;', 'ABORT;', 'START TRANSACTION;',
+    'SELECT 1; COMMIT;', "SELECT 'x'; /* y */ COMMIT AND CHAIN;", 'SELECT 1; COMMIT', 'CREATE INDEX CONCURRENTLY i ON t (c);'])(
     'rechaza una migración con "%s"', sql => expect(() => buildTransaction([file('3', sql)])).toThrow(/propia transacción/))
+
+  it.each(['DO $$ BEGIN PERFORM 1; END $$;', "SELECT 'a; COMMIT;';", '-- COMMIT;\nSELECT 1;', 'SELECT CASE WHEN true THEN 1 END;'])(
+    'acepta "%s"', sql => expect(() => buildTransaction([file('3', sql)])).not.toThrow())
 
   it('lo que ya estaba queda verificado y sin fecha', () => {
     expect(buildBackfill([A])).toContain(`('1', 'm1', '${A.sha256}', NULL, 'verificada')`)

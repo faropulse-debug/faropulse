@@ -39,16 +39,19 @@ export function compareRegistry(files: MigrationFile[], rows: RegistryRow[]): Re
   }
 }
 
+/** Comentarios, textos y cuerpos $$…$$: lo que hay adentro no son sentencias del archivo. */
+const NOT_CODE = /--[^\n]*|\/\*[\s\S]*?\*\/|\be'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"[^"]*"|\$(\w*)\$[\s\S]*?\$\1\$/gi
+
 /** Un COMMIT dentro del archivo dejaría la migración aplicada y sin registrar. */
 function assertTransactional(m: MigrationFile) {
-  const code = m.sql.replace(/--[^\n]*/g, '')
-  if (/^\s*(BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\s*;/im.test(code) || /\bCONCURRENTLY\b/i.test(code)) {
+  const statements = m.sql.replace(NOT_CODE, ' ').split(';')
+  if (statements.some(s => /^\s*(BEGIN|START|COMMIT|END|ROLLBACK|ABORT|PREPARE\s+TRANSACTION)\b/i.test(s) || /\bCONCURRENTLY\b/i.test(s))) {
     throw new Error(`${m.file} maneja su propia transacción: no se puede aplicar y registrar en un solo paso`)
   }
 }
 
 /** Aplica y registra en una sola transacción: o quedan las dos cosas, o ninguna. */
-export function buildTransaction(migrations: MigrationFile[]): string {
+export function buildTransaction(migrations: MigrationFile[], before = ''): string {
   const steps = migrations.map(m => {
     assertTransactional(m)
     return `-- ${m.file}
@@ -66,7 +69,7 @@ INSERT INTO supabase_migrations.schema_migrations (version, name, sha256, origin
 VALUES ('${m.version}', '${m.name}', '${m.sha256}', 'aplicada');
 `
   })
-  return ['BEGIN;', "SELECT pg_advisory_xact_lock(hashtext('faro_migraciones'));", '', ...steps, 'COMMIT;', ''].join('\n')
+  return ['BEGIN;', "SELECT pg_advisory_xact_lock(hashtext('faro_migraciones'));", '', ...steps, before, 'COMMIT;', ''].join('\n')
 }
 
 /** Registra migraciones que ya estaban. Sin fecha: no se sabe cuándo se aplicaron. */

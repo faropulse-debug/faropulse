@@ -39,6 +39,8 @@ La fuente es `supabase_migrations.schema_migrations`, en cada base. `npx tsx scr
 | `verificada` | Ya estaba antes del registro. Se comprobó contra la base y no se sabe la fecha. |
 | vacío | Fila anterior a este registro. |
 
+**Completar el registro de un ambiente que ya tenía migraciones** (una sola vez, PROD): `scripts/migraciones.ts bloque <version>... --historial <hasta-version>`. El SQL que genera no vuelve a ejecutar las anteriores. Comprueba cada una contra esa base, registra las que pasan como `verificada` y termina con la lista de las que no pudo registrar y por qué. La versión que crea el registro va primera en el bloque.
+
 Si un archivo cambia después de aplicarse, el check falla: una migración aplicada no se edita, se escribe otra.
 
 ---
