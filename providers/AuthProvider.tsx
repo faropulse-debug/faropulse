@@ -248,15 +248,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return
         }
         const prev = userRef.current
+        let next = built
         if (prev?.activeMembership && !built.activeMembership) {
           Sentry.captureMessage('[AuthProvider] activeMembership dropped to null after auth event — keeping previous', {
             level: 'warning',
             extra: { event, userId: built.profile.id },
           })
-        } else {
-          userRef.current = built
-          setUser(built)
+          // The location on screen is kept; the suggestion follows the DB.
+          next = { ...prev, lastMembership: built.lastMembership }
         }
+        userRef.current = next
+        setUser(next)
         stopWaiting()
         setError(buildError)
         setStatus('ready')

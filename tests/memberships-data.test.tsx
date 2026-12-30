@@ -112,6 +112,18 @@ describe('datos de los locales del usuario', () => {
     expect(auth.user!.lastMembership).toBeNull()
   })
 
+  it('no vale si el usuario pierde todos sus locales durante la sesión', async () => {
+    await load()
+    act(() => auth.setActiveMembership('a'))
+    rows = []
+    await act(async () => {
+      emit('SIGNED_IN', { user: { id: 'u1', email: 'u1@faropulse.test' } })
+      await new Promise(r => setTimeout(r, 5))
+    })
+    expect(auth.user!.lastMembership).toBeNull()
+    expect(auth.user!.activeMembership?.id).toBe('a') // el local en pantalla se conserva, como antes
+  })
+
   it('no vale para otro usuario del mismo navegador', async () => {
     await load('u1')
     act(() => auth.setActiveMembership('a'))
