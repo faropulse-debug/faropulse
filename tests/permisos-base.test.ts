@@ -8,6 +8,7 @@ import { assertStagingEnvironment } from '../scripts/assert-stg'
 
 const DEMO = 'bbbbbbbb-0000-0000-0000-000000000001'
 const NORTE = 'f203a8fe-fc04-40d8-bc08-3c7571b4c008'
+const TENANT_B = '0cec7c47-51b6-466d-833c-7194f6d9f1a5'
 const ACTORS = ['OWNER', 'MANAGER', 'ENCARGADO', 'STAFF', 'B_OWNER', 'ANON'] as const
 type Actor = typeof ACTORS[number]
 
@@ -67,7 +68,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('Permisos en la bas
     ['MANAGER', [DEMO]],
     ['ENCARGADO', [DEMO]],
     ['STAFF', [DEMO]],
-    ['B_OWNER', [process.env.QA_TENANT_B_LOCATION_ID!]],
+    ['B_OWNER', [TENANT_B]],
     ['ANON', []],
   ])('locales visibles · %s', async (actor, expected) => {
     const { data, error } = await clients[actor].from('locations').select('id')
