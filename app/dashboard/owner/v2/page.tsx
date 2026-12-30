@@ -67,12 +67,14 @@ function WidgetSlot({ widget, locationId }: { widget: WidgetConfig; locationId: 
 function TabContent({ categories, locationId }: { categories: WidgetCategory[]; locationId: string }) {
   const widgets = getEnabledWidgets().filter(w => categories.includes(w.category))
   const gridRef = useRef<HTMLDivElement>(null)
-  const { isLoading: isDataLoading } = useDashboardDataCtx()
+  const { data } = useDashboardDataCtx()
+  const hasRows = data !== null && Object.values(data).some(rows => rows.length > 0)
 
   useEffect(() => {
-    // Mientras carga, algunos widgets dibujan valores provisorios: no cuentan.
+    // Sin filas (cargando, consultas caídas o local vacío) algunos widgets dibujan
+    // ceros: no cuentan.
     const grid = gridRef.current
-    if (!grid || isDataLoading) return
+    if (!grid || !hasRows) return
     const check = () => {
       if (!hasFigure(grid.innerText)) return
       observer.disconnect()
@@ -82,7 +84,7 @@ function TabContent({ categories, locationId }: { categories: WidgetCategory[]; 
     observer.observe(grid, { childList: true, subtree: true, characterData: true })
     check()
     return () => observer.disconnect()
-  }, [locationId, isDataLoading])
+  }, [locationId, hasRows])
 
   if (widgets.length === 0) {
     return (
