@@ -127,9 +127,8 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
     vi.spyOn(supabaseLib, 'getSupabase').mockReturnValue(mockClient)
   }
 
-  // S2-0: race de INITIAL_SESSION — pasar a it() cuando CC lo arregle
-  it.fails(
-    'reproduce el falso "sin acceso": si INITIAL_SESSION llega con session=null antes de SIGNED_IN, nunca debe mostrar "No tenés acceso a ningún local" para un usuario legítimo',
+  it(
+    'si INITIAL_SESSION llega con session=null antes de SIGNED_IN, nunca debe mostrar "No tenés acceso a ningún local" para un usuario legítimo',
     async () => {
       setupSupabaseMock({
         memberships: [
@@ -194,7 +193,6 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
 
       // ASSERTION CRÍTICA: El texto "No tenés acceso a ningún local" NUNCA debió
       // renderizarse en ningún momento de la secuencia para un usuario que sí tiene 1 membership.
-      // (Falla en el código actual porque INITIAL_SESSION null pone isLoading=false prematuramente).
       expect(sawFalseNoAccess).toBe(false)
     },
   )
@@ -274,13 +272,12 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
     }
   }
 
-  // S2-0 — pasar B1 y B2 a it() cuando se resuelva.
-  it.fails('B1: nunca muestra "No tenés acceso a ningún local" con INITIAL_SESSION null seguido de TOKEN_REFRESHED', async () => {
+  it('B1: nunca muestra "No tenés acceso a ningún local" con INITIAL_SESSION null seguido de TOKEN_REFRESHED', async () => {
     const sawNoAccess = await sawNoAccessDuringSession('TOKEN_REFRESHED', 10)
     expect(sawNoAccess).toBe(false)
   })
 
-  it.fails('B2: nunca muestra "No tenés acceso a ningún local" con INITIAL_SESSION null seguido de SIGNED_IN y carga lenta de memberships', async () => {
+  it('B2: nunca muestra "No tenés acceso a ningún local" con INITIAL_SESSION null seguido de SIGNED_IN y carga lenta de memberships', async () => {
     const sawNoAccess = await sawNoAccessDuringSession('SIGNED_IN', 50)
     expect(sawNoAccess).toBe(false)
   })
