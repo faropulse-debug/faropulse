@@ -3,7 +3,7 @@
 import { useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase'
-import { trackLogin } from '@/lib/usage'
+import { trackLogin, trackUsage } from '@/lib/usage'
 import { Eye, EyeOff, Bell, BarChart2, Compass, Globe, Linkedin, Instagram, X, ArrowRight } from 'lucide-react'
 
 // ─── BOKEH & PARTICLE DATA ────────────────────────────────────────────────────
@@ -365,6 +365,7 @@ function LoginFormInner() {
         .eq('user_id', data.user.id)
         .eq('is_active', true)
       if (membError) {
+        trackUsage('error_sesion', { detail: 'locales' })
         setError('Error al cargar membresías: ' + membError.message)
         setLoading(false)
         return

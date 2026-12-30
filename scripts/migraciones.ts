@@ -5,20 +5,24 @@
  *   npx tsx scripts/migraciones.ts estado
  *   npx tsx scripts/migraciones.ts aplicar supabase/migrations/<archivo>.sql
  *   npx tsx scripts/migraciones.ts verificadas <hasta-version> [--menos v1,v2]
- *   npx tsx scripts/migraciones.ts bloque <version>...
+ *   npx tsx scripts/migraciones.ts bloque <version>... [--historial <hasta-version>]
  *
  * aplicar: una migración y su registro, en la misma transacción. Reemplaza a
  *   scripts/diag/apply-migration.ts. Frena si hay una anterior sin aplicar.
  * verificadas: registra las que ya estaban antes de que existiera el registro. Correlo
  *   solo después de comprobar el esquema con scripts/audit-schema.ts.
- * bloque: no se conecta a nada. Escribe en la salida el SQL de aplicar y registrar
- *   esas versiones, para PROD (AGENTS.md, regla 12: no se publica).
+ * bloque: escribe en la salida el SQL de aplicar y registrar esas versiones en el orden
+ *   en que se piden, para PROD (AGENTS.md, regla 12: no se publica). Con --historial suma
+ *   el que completa el registro de las anteriores sin volver a ejecutarlas: comprueba cada
+ *   una contra esa base, y lista al final las que no pudo registrar. Lo esperado lo lee
+ *   de STG. Nunca se conecta a PROD.
  *
  * Config: PROJECT_REF y SUPABASE_ACCESS_TOKEN del entorno o de .env.staging.
  */
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { executeSql } from './lib/supabase-api'
+import { buildHistory, expectedMarkersSql, functionHashesSql, readMarkers, type ExpectedMarker } from './lib/migration-history'
 import { buildBackfill, buildTransaction, compareRegistry, readMigrations, type RegistryRow } from './lib/migration-registry'
 
 const STG_REF = 'egjxyskqhnmuqwkrbshu'
@@ -45,9 +49,23 @@ async function main() {
   const files = readMigrations()
 
   if (command === 'bloque') {
-    const missing = args.filter(v => !files.some(f => f.version === v))
-    if (args.length === 0 || missing.length > 0) throw new Error(`Versiones inexistentes o ausentes: ${missing.join(', ')}`)
-    console.log(buildTransaction(files.filter(f => args.includes(f.version))))
+    const flag = args.indexOf('--historial')
+    const until = flag >= 0 ? args[flag + 1] : undefined
+    const versions = flag >= 0 ? args.slice(0, flag) : args
+    const missing = versions.filter(v => !files.some(f => f.version === v))
+    if (versions.length === 0 || missing.length > 0) throw new Error(`Versiones inexistentes o ausentes: ${missing.join(', ')}`)
+    if (flag >= 0 && !/^\d+$/.test(until ?? '')) throw new Error('--historial necesita la última versión a comprobar')
+
+    let history = ''
+    if (until) {
+      const past = files.filter(f => f.version <= until && !versions.includes(f.version))
+      const config = stagingConfig()
+      const expected = await executeSql(expectedMarkersSql(readMarkers(past)), config) as unknown as ExpectedMarker[]
+      const hashes = await executeSql(functionHashesSql, config) as unknown as { signature: string; hash: string }[]
+      history = buildHistory(past, expected, hashes)
+    }
+    console.log(buildTransaction(versions.map(v => files.find(f => f.version === v)!), history))
+    if (until) console.log(`SELECT version, string_agg(problema, ' | ') AS sin_registrar FROM historial_control GROUP BY version ORDER BY version;`)
     return
   }
 

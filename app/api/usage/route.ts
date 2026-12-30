@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Detalle desconocido' }, { status: 400 })
   }
 
-  const ms = event === 'primer_numero' ? body?.ms : null
+  const ms = event === 'primer_numero' ? body?.ms ?? NaN : null
   if (ms !== null && !(Number.isInteger(ms) && (ms as number) >= 0 && (ms as number) <= MAX_FIRST_NUMBER_MS)) {
     return NextResponse.json({ error: 'Duración inválida' }, { status: 400 })
   }
