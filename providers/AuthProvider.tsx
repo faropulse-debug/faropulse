@@ -5,7 +5,6 @@ import * as Sentry from '@sentry/nextjs'
 import { getSupabase } from '@/lib/supabase'
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { logger } from '@/lib/logger'
-import { trackUsage } from '@/lib/usage'
 import type { AuthUser, Membership, Role } from '@/types/auth'
 
 const STORAGE_KEY    = 'faro_active_membership'
@@ -205,10 +204,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       stopWaiting()
       setError(message)
       setStatus('error')
-      // En /login no tener sesión es lo normal.
-      if (window.location.pathname !== '/login') {
-        trackUsage('error_sesion', { detail: message === SESSION_ERROR ? 'sesion' : 'locales' })
-      }
     }
 
     // Repeated events (Supabase re-emits SIGNED_IN on tab focus) keep the running
@@ -267,7 +262,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         stopWaiting()
         setError(buildError)
         setStatus('ready')
-        if (buildError) trackUsage('error_sesion', { detail: 'local_sin_configurar' })
       })
     }
 

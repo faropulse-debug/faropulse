@@ -4,20 +4,19 @@ import { requireUser }               from '@/lib/api-auth'
 import { logger }                    from '@/lib/logger'
 import {
   LOCATION_EVENTS,
-  MAX_FIRST_NUMBER_MS,
   USAGE_EVENTS,
   type UsageEvent,
 } from '@/lib/usage-events'
 
 /**
  * Registro de uso (S2-16). El usuario sale de la sesión, y el rol y el local de sus
- * memberships activas: del navegador solo se acepta qué pasó.
+ * memberships activas: del navegador solo se acepta qué pasó. La fecha la pone la base.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireUser(req)
   if (auth instanceof Response) return auth
 
-  let body: { event?: unknown; location_id?: unknown; detail?: unknown; ms?: unknown } | null
+  let body: { event?: unknown; location_id?: unknown; detail?: unknown } | null
   try {
     body = await req.json()
   } catch {
@@ -33,11 +32,6 @@ export async function POST(req: NextRequest) {
   const detail = details.length > 0 ? details.find(d => d === body?.detail) : null
   if (detail === undefined) {
     return NextResponse.json({ error: 'Detalle desconocido' }, { status: 400 })
-  }
-
-  const ms = event === 'primer_numero' ? body?.ms ?? NaN : null
-  if (ms !== null && !(Number.isInteger(ms) && (ms as number) >= 0 && (ms as number) <= MAX_FIRST_NUMBER_MS)) {
-    return NextResponse.json({ error: 'Duración inválida' }, { status: 400 })
   }
 
   try {
@@ -64,7 +58,6 @@ export async function POST(req: NextRequest) {
       location_id: membership?.location_id ?? null,
       event,
       detail,
-      ms,
     })
     if (error) throw new Error(error.message)
   } catch (err) {

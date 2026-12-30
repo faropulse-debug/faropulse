@@ -36,10 +36,12 @@ La fuente es `supabase_migrations.schema_migrations`, en cada base. `npx tsx scr
 | `origin` | Significa |
 |---|---|
 | `aplicada` | Se registró en la misma transacción en que se aplicó. `applied_at` es confiable. |
-| `verificada` | Ya estaba antes del registro. Se comprobó contra la base y no se sabe la fecha. |
+| `heredada, sin verificar` | Es anterior al registro. No se sabe la fecha ni se certifica que esté aplicada tal cual: para eso, `scripts/verificar-esquema.ts` compara la base real. |
 | vacío | Fila anterior a este registro. |
 
-**Completar el registro de un ambiente que ya tenía migraciones** (una sola vez, PROD): `scripts/migraciones.ts bloque <version>... --historial <hasta-version>`. El SQL que genera no vuelve a ejecutar las anteriores. Comprueba cada una contra esa base, registra las que pasan como `verificada` y termina con la lista de las que no pudo registrar y por qué. La versión que crea el registro va primera en el bloque.
+**Completar el registro de un ambiente que ya tenía migraciones** (una sola vez, PROD): `scripts/migraciones.ts bloque <version>... --historial <hasta-version>`. El SQL que genera anota las anteriores como `heredada, sin verificar`, sin ejecutarlas ni comprobarlas. La versión que crea el registro va primera en el bloque.
+
+**Una migración y su registro van en la misma transacción.** Se rechaza el archivo que abre o cierra la suya y, por si el texto engaña, el SQL compara el id de la transacción al empezar y antes de registrar: si cambió, da error y no registra.
 
 Si un archivo cambia después de aplicarse, el check falla: una migración aplicada no se edita, se escribe otra.
 

@@ -65,9 +65,9 @@ describe('S2-3 · selección de local', () => {
   it('destaca solo el último usado, muestra cada rol y permite elegir y volver', () => {
     render([centro, norte], norte)
     expect(container.textContent).not.toMatch(/Grupo Demo|Datos Operativos/)
-    expect(button('Centro').textContent).toContain('OWNER')
+    expect(button('Centro').textContent).toContain('Dueño')
     expect(button('Centro').textContent).not.toContain('Último usado')
-    expect(button('Norte').textContent).toContain('ENCARGADO')
+    expect(button('Norte').textContent).toContain('Encargado')
     expect(button('Norte').textContent).toContain('Último usado')
     expect(setActiveMembership).not.toHaveBeenCalled()
 
@@ -79,6 +79,13 @@ describe('S2-3 · selección de local', () => {
     act(() => button('Centro').click())
     expect(setActiveMembership).toHaveBeenLastCalledWith(centro.id)
     expect(button('Datos de Negocio').disabled).toBe(false)
+  })
+
+  it.each([
+    ['owner', 'Dueño'], ['manager', 'Gerente'], ['encargado', 'Encargado'], ['staff', 'Equipo'],
+  ] as const)('muestra %s como %s', (role, label) => {
+    render([{ ...centro, role }, norte])
+    expect(button('Centro').textContent).toBe(`Centro${label}`)
   })
 
   it('sin historial muestra todos los locales sin destacar el activo ni sustituir nombres ausentes', () => {

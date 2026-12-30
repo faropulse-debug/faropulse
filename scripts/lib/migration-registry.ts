@@ -39,16 +39,47 @@ export function compareRegistry(files: MigrationFile[], rows: RegistryRow[]): Re
   }
 }
 
-/** Comentarios, textos y cuerpos $$…$$: lo que hay adentro no son sentencias del archivo. */
-const NOT_CODE = /--[^\n]*|\/\*[\s\S]*?\*\/|\be'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"[^"]*"|\$(\w*)\$[\s\S]*?\$\1\$/gi
+/** Textos, nombres entre comillas, cuerpos $$…$$ y comentarios de línea. */
+const NOT_CODE = /--[^\n]*|\be'(?:\\[\s\S]|''|[^'\\])*'|'(?:''|[^'])*'|"[^"]*"|\$(\w*)\$[\s\S]*?\$\1\$/iy
+
+/** El archivo sin lo que no son sentencias. En Postgres un comentario puede tener otro adentro. */
+function codeOnly(sql: string): string {
+  let code = ''
+  for (let i = 0; i < sql.length;) {
+    if (sql.startsWith('/*', i)) {
+      let depth = 0
+      do {
+        if (sql.startsWith('/*', i)) { depth++; i += 2 }
+        else if (sql.startsWith('*/', i)) { depth--; i += 2 }
+        else i++
+      } while (depth > 0 && i < sql.length)
+      code += ' '
+      continue
+    }
+    NOT_CODE.lastIndex = i
+    const skipped = NOT_CODE.exec(sql)?.[0]
+    code += skipped ? ' ' : sql[i]
+    i += skipped?.length ?? 1
+  }
+  return code
+}
 
 /** Un COMMIT dentro del archivo dejaría la migración aplicada y sin registrar. */
 function assertTransactional(m: MigrationFile) {
-  const statements = m.sql.replace(NOT_CODE, ' ').split(';')
+  const statements = codeOnly(m.sql).split(';')
   if (statements.some(s => /^\s*(BEGIN|START|COMMIT|END|ROLLBACK|ABORT|PREPARE\s+TRANSACTION)\b/i.test(s) || /\bCONCURRENTLY\b/i.test(s))) {
     throw new Error(`${m.file} maneja su propia transacción: no se puede aplicar y registrar en un solo paso`)
   }
 }
+
+/** Guarda en la sesión el id de la transacción: sobrevive a un COMMIT y se pierde con un ROLLBACK. */
+const REMEMBER_XACT = `SELECT set_config('faro.transaccion', pg_current_xact_id()::text, false);`
+/** El control que no depende de leer el archivo: tiene que seguir siendo la misma transacción. */
+const assertSameXact = (what: string) => `DO $transaccion$ BEGIN
+  IF current_setting('faro.transaccion', true) IS DISTINCT FROM pg_current_xact_id()::text THEN
+    RAISE EXCEPTION '${what} cerró la transacción: no se registra';
+  END IF;
+END $transaccion$;`
 
 /** Aplica y registra en una sola transacción: o quedan las dos cosas, o ninguna. */
 export function buildTransaction(migrations: MigrationFile[], before = ''): string {
@@ -65,17 +96,21 @@ END $registro$;
 
 ${m.sql.trim()}
 
+${assertSameXact(`La migración ${m.version}`)}
 INSERT INTO supabase_migrations.schema_migrations (version, name, sha256, origin)
 VALUES ('${m.version}', '${m.name}', '${m.sha256}', 'aplicada');
 `
   })
-  return ['BEGIN;', "SELECT pg_advisory_xact_lock(hashtext('faro_migraciones'));", '', ...steps, before, 'COMMIT;', ''].join('\n')
+  return ['BEGIN;', "SELECT pg_advisory_xact_lock(hashtext('faro_migraciones'));", REMEMBER_XACT, '', ...steps, before, 'COMMIT;', ''].join('\n')
 }
 
-/** Registra migraciones que ya estaban. Sin fecha: no se sabe cuándo se aplicaron. */
+/** Origen de las anteriores al registro: no se sabe cuándo se aplicaron, ni se certifica que estén. */
+export const INHERITED = 'heredada, sin verificar'
+
+/** Anota migraciones anteriores al registro. No las ejecuta ni las comprueba. */
 export function buildBackfill(migrations: MigrationFile[]): string {
   return `INSERT INTO supabase_migrations.schema_migrations (version, name, sha256, applied_at, origin) VALUES
-${migrations.map(m => `  ('${m.version}', '${m.name}', '${m.sha256}', NULL, 'verificada')`).join(',\n')}
+${migrations.map(m => `  ('${m.version}', '${m.name}', '${m.sha256}', NULL, '${INHERITED}')`).join(',\n')}
 ON CONFLICT (version) DO UPDATE SET
   name = EXCLUDED.name, sha256 = EXCLUDED.sha256, origin = EXCLUDED.origin
   WHERE schema_migrations.sha256 IS NULL;`
