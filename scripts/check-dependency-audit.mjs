@@ -21,12 +21,17 @@
  * Si `npm audit` no pudo auditar (registry caído, sin lockfile), igual escribe
  * un JSON, con `error` y sin `vulnerabilities`. Eso no es "cero
  * vulnerabilidades": el check falla con exit 2, distinto del 1 de "accionable".
+ *
+ * Lo mismo si `npm audit fix` se cae: sin arreglo aplicado, antes y después dan
+ * igual y parecería que no hay nada accionable. Su exit code no alcanza para
+ * saberlo (da 1 también cuando termina bien y quedan avisos), así que se mira su
+ * JSON: si se cayó trae `error`; si terminó, trae la auditoría en `audit`.
  */
 import { readFileSync } from 'node:fs'
 
-const [beforePath, afterPath] = process.argv.slice(2)
-if (!beforePath || !afterPath) {
-  console.error('Uso: check-dependency-audit.mjs <before.json> <after.json>')
+const [beforePath, fixPath, afterPath] = process.argv.slice(2)
+if (!beforePath || !fixPath || !afterPath) {
+  console.error('Uso: check-dependency-audit.mjs <before.json> <fix.json> <after.json>')
   process.exit(2)
 }
 
@@ -34,11 +39,11 @@ const isObject = v => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 function auditFailed(path, reason) {
   console.error(`❌ La auditoría no se pudo evaluar (${path}): ${reason}`)
-  console.error('No significa que haya vulnerabilidades ni que no las haya. Revisá el paso `npm audit` y volvé a correr el check.')
+  console.error('No significa que haya vulnerabilidades ni que no las haya. Revisá los pasos `npm audit` y `npm audit fix` y volvé a correr el check.')
   process.exit(2)
 }
 
-function readAudit(path) {
+function readJson(path, command) {
   let raw
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'))
@@ -46,16 +51,20 @@ function readAudit(path) {
     auditFailed(path, `no se pudo leer como JSON (${err.message})`)
   }
   if (isObject(raw) && raw.error) {
-    auditFailed(path, `npm audit devolvió un error: ${raw.error.summary || raw.message || raw.error.code || 'sin detalle'}`)
-  }
-  if (!isObject(raw) || !isObject(raw.vulnerabilities) || !isObject(raw.metadata?.vulnerabilities)) {
-    auditFailed(path, 'el JSON no tiene el formato esperado de `npm audit --json`')
+    auditFailed(path, `${command} devolvió un error: ${raw.error.summary || raw.message || raw.error.code || 'sin detalle'}`)
   }
   return raw
 }
 
+function assertAudit(path, audit, command) {
+  if (!isObject(audit) || !isObject(audit.vulnerabilities) || !isObject(audit.metadata?.vulnerabilities)) {
+    auditFailed(path, `el JSON no tiene el formato esperado de \`${command} --json\``)
+  }
+  return audit
+}
+
 function highCritSet(path) {
-  const vulns = Object.values(readAudit(path).vulnerabilities)
+  const vulns = Object.values(assertAudit(path, readJson(path, 'npm audit'), 'npm audit').vulnerabilities)
   return new Map(
     vulns
       .filter(v => v.severity === 'high' || v.severity === 'critical')
@@ -64,6 +73,7 @@ function highCritSet(path) {
 }
 
 const before = highCritSet(beforePath)
+assertAudit(fixPath, readJson(fixPath, 'npm audit fix')?.audit, 'npm audit fix')
 const after = highCritSet(afterPath)
 
 const resolved = [...before].filter(([name]) => !after.has(name))

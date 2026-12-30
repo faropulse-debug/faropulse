@@ -120,6 +120,6 @@ jobs:
       - name: Audit (fail solo si hay algo accionable)
         run: |
           npm audit --json > before.json || true
-          npm audit fix > /dev/null 2>&1 || true
+          npm audit fix --json > fix.json || true
           npm audit --json > after.json || true
-          node scripts/check-dependency-audit.mjs before.json after.json
+          node scripts/check-dependency-audit.mjs before.json fix.json after.json

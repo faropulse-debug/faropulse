@@ -19,9 +19,12 @@ function report(...vulns: [name: string, severity: string][]) {
   }
 }
 
+// `npm audit fix --json` cuando termina, haya resuelto todo o no.
+const FIX_OK = { added: 0, removed: 0, changed: 0, audited: 1, audit: report() }
+
 /** Un string se escribe tal cual; lo demás, como JSON. */
-function run(before: unknown, after: unknown) {
-  const paths = [before, after].map((content, i) => {
+function run(before: unknown, after: unknown, fix: unknown = FIX_OK) {
+  const paths = [before, fix, after].map((content, i) => {
     const path = join(dir, `${i}.json`)
     writeFileSync(path, typeof content === 'string' ? content : JSON.stringify(content))
     return path
@@ -39,7 +42,23 @@ const NO_LOCKFILE = {
   error: { code: 'ENOLOCK', summary: 'This command requires an existing lockfile.', detail: '' },
 }
 
+// Salida real de npm 10.9.8 cuando `npm audit fix` se cae.
+const FIX_CRASH = { error: { summary: "Cannot read properties of null (reading 'edgesOut')", detail: '' } }
+
 describe('check-dependency-audit', () => {
+  it.each([
+    ['se cae', FIX_CRASH, 'npm audit fix devolvió un error: Cannot read properties of null'],
+    ['no deja salida', '', 'no se pudo leer como JSON'],
+    ['deja un JSON sin la auditoría', { added: 0 }, 'formato esperado de `npm audit fix --json`'],
+    ['deja null', null, 'formato esperado de `npm audit fix --json`'],
+  ])('falla con exit 2 si `npm audit fix` %s', (_name, fix, message) => {
+    const same = report(['sin-arreglar', 'critical'])
+    const { status, stdout, stderr } = run(same, same, fix)
+    expect(status).toBe(2)
+    expect(stderr).toContain(message)
+    expect(stdout).not.toContain('Nada accionable')
+  })
+
   it('pasa sin vulnerabilidades', () => {
     expect(run(report(), report()).status).toBe(0)
   })
