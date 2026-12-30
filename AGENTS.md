@@ -32,13 +32,14 @@ verifica Tano (pantalla).
    node --env-file=.env.local --import tsx scripts/assert-stg.ts
    Valida el entorno de su propio proceso, no el del comando que sigue: corré ese
    comando en la misma shell y con el mismo --env-file. Una variable ya exportada le
-   gana al archivo. No aplica a tests unitarios sin conexión ni al CI, que fija STG
-   en sus workflows. Toda escritura a STG se registra en el body del PR: tabla, id, valores, y
-   si queda permanente o cómo se limpió.
+   gana al archivo. Si el comando toma el proyecto de otra variable u otro archivo,
+   confirmá antes que también sea STG. No aplica a tests unitarios sin conexión ni al
+   CI, que fija STG en sus workflows. Toda escritura a STG se registra en el body del
+   PR: tabla, id, valores, y si queda permanente o cómo se limpió.
 5. CREDENCIALES. Leelas de .env* y .env.stg-test-users. Nunca las imprimas ni las
    escribas en código, logs, commits o PRs.
-6. GIT. Cada agente trabaja en su clon, con una sesión por clon. Si hay tareas en
-   paralelo, cada una va en un worktree de ese clon
+6. GIT. Cada agente trabaja en su clon, con una sesión por directorio de trabajo.
+   Si hay tareas en paralelo, cada una va en un worktree de ese clon
    (docs/GUIA-OPERATIVA-AMBIENTES.md §11). Nunca git reset --hard sobre una rama
    ajena. Si commiteás en la rama equivocada: cherry-pick y avisá. Todo entra por
    PR a develop con los checks reales de CI en verde. MERGE COMMIT, nunca squash.
@@ -51,7 +52,8 @@ verifica Tano (pantalla).
 8. FUERA DE ALCANCE: se reporta en el PR, no se toca. Excepción: regla 12.
 9. El trabajo no existe hasta que está commiteado y pusheado. El body del PR es la
    memoria: si la sesión se corta, ahí tiene que estar todo lo necesario para
-   retomar.
+   retomar. Una verificación de solo lectura no commitea: su registro es el
+   veredicto publicado en el PR.
 10. Evidencia en rutas persistentes del repo (docs/qa/), nunca en /tmp (WSL lo borra).
 11. UNA DEFINICIÓN, UN LUGAR. No dupliques reglas de negocio ni doctrina.
 12. REPO PÚBLICO. Mientras lo sea, ningún PR, commit ni comentario describe una
@@ -105,7 +107,9 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 ## Codex UI (feature/ui-*)
 - No tocás auth, memberships, RLS, migraciones ni estas rutas:
   proxy.ts, lib/api-auth.ts, lib/page-access.ts, lib/authz.ts, app/api/**,
-  providers/AuthProvider.tsx, src/lib/upload/pipeline/**, .github/workflows/**.
+  providers/AuthProvider.tsx, src/lib/widget-registry.ts,
+  src/lib/upload/pipeline/**, supabase/**/*.sql, scripts/*.sql,
+  .github/workflows/**.
 - En cualquier otro archivo podés cambiar lo visual, pero no quién puede ver o hacer
   algo. Si tu tarea lo necesita, frená y pedilo. Bloques protegidos hoy:
   canAccessModule y su uso (app/role-select/page.tsx), TABS[].allowedRoles,
@@ -130,6 +134,9 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - El veredicto lo publica quien llamó, completo y sin editar, en el PR, firmado [Codex QA] o
   [Claude Code review]. Excepción: si detalla una vulnerabilidad abierta, no se
   publica; se le muestra a Tano (regla 12).
+- En toda revisión, Codex separa sus hallazgos en BLOQUEANTE (lo introduce o empeora
+  este PR) y PREEXISTENTE O MENOR (se anota para otro PR). Solo los bloqueantes
+  justifican un NO APTO. Esta regla va al final de cada criterio que se le pasa.
 - Máximo 2 rondas. Sin acuerdo: frenar y elevar a Tano las dos posturas.
 - Cada agente trabaja en su clon.
 
