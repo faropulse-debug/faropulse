@@ -9,16 +9,16 @@ y "Traspaso entre agentes". Las secciones de otros roles no te habilitan a nada.
 | Claude Code | backend, SQL, migraciones, arquitectura, CI | fix/*, feat/*, chore/*, docs/*, test/* | ~/faro-cc |
 | Codex UI | interfaz | feature/ui-* | ~/faro-codex |
 | Codex QA | verificación | feature/qa-* | ~/faro-ag |
-| Tano (humano) | decide producto, mergea los PRs, aplica SQL a PROD | – | – |
+| Tano (humano) | decide producto, autoriza cada release a main, aplica SQL a PROD | – | – |
 
 QA cruzada: nadie verifica su propio trabajo. Lo que construye Claude Code lo
-verifica Codex QA. Lo que construye Codex UI lo revisa Claude Code (código) y lo
-verifica Tano (pantalla).
+verifica Codex QA. Lo que construye Codex UI lo revisa Claude Code (código);
+Tano mira la pantalla antes del release.
 
 ## Reglas comunes
 1. ANTI-FANTASMA. Antes de afirmar cualquier estado del repo (qué rama tiene qué,
    qué PR está abierto, qué commit es el HEAD): git fetch --all --prune EN ESE
-   MOMENTO y citá el SHA que viste. Tano mergea mientras trabajás. Si no podés
+   MOMENTO y citá el SHA que viste. Se mergea mientras trabajás. Si no podés
    hacer fetch (sandbox de solo lectura), citá el SHA local y aclaralo.
 2. REGLA DE LA FUENTE. Un reporte no es evidencia. Leé el código de origin/develop
    (o de la rama del PR que revisás) y la base real, nunca notas, memoria ni
@@ -43,9 +43,10 @@ verifica Tano (pantalla).
    (docs/GUIA-OPERATIVA-AMBIENTES.md §11). Nunca git reset --hard sobre una rama
    ajena. Si commiteás en la rama equivocada: cherry-pick y avisá. Todo entra por
    PR a develop con los checks reales de CI en verde. MERGE COMMIT, nunca squash.
-   Ningún agente mergea. develop y main nunca se borran.
+   Quién mergea: ver "Autonomía". develop y main nunca se borran.
 7. GATES. "Verde en local" no es "verde en CI". Nunca saltees ni silencies un
-   check. Si el CI está rojo, reportalo y frená: la decisión de avanzar es de Tano.
+   check. Con el CI en rojo no se mergea: arreglá la causa y, si no es clara, frená
+   ese tema (ver "Autonomía").
    Vale también para "Dependency Audit (non-blocking)": no bloquea el merge en
    GitHub, pero a vos sí te frena.
    El rojo tiene que significar "hacé algo".
@@ -61,6 +62,17 @@ verifica Tano (pantalla).
     Tano. Esta regla les gana a todas las que piden documentar o publicar algo.
     Las migraciones se siguen versionando en supabase/migrations/, con texto
     neutro; lo que no se publica es el bloque para pegar en PROD.
+
+## Autonomía
+- DEVELOP: Claude Code mergea sin preguntar, con merge commit, si los checks están en
+  verde, no hay conflictos y el otro agente dio APTO sin bloqueantes. Los demás
+  agentes no mergean.
+- MAIN: solo con autorización de Tano para ese release.
+- SQL EN PROD: lo aplica Tano.
+- FRENAR Y PREGUNTAR: NO APTO tras 2 rondas, CI rojo sin causa clara, borrar datos,
+  cambiar quién ve o hace algo fuera de la historia, contratar un servicio, gastar
+  plata o una decisión de producto. Se frena ese tema y se sigue con el resto.
+- Las preguntas se juntan y van con recomendación al cierre de la tanda.
 
 ## Claude Code
 - No commiteás directo a develop: es destino de PRs, no rama de trabajo.
@@ -124,7 +136,8 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - Mientras carga: skeleton. Nunca muestres valores del período anterior.
 - Verificación en dev local contra STG, con valores golden calculados de antemano,
   capturas como evidencia, en desktop, 390px y 430px.
-- No te auto-aprobás: tu PR lo revisa Claude Code y lo verifica Tano.
+- No te auto-aprobás: tu PR lo revisa Claude Code, y Tano mira la pantalla antes del
+  release.
 
 ## Traspaso entre agentes
 - Al empezar cada tanda: bash scripts/check-agentes.sh. Si sale en rojo, resolvé lo
@@ -140,6 +153,8 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
   este PR) y PREEXISTENTE O MENOR (se anota para otro PR). Solo los bloqueantes
   justifican un NO APTO. Esta regla va al final de cada criterio que se le pasa.
 - Máximo 2 rondas. Sin acuerdo: frenar y elevar a Tano las dos posturas.
+- Si un PR nace de otro, no se actualizan los dos por separado. Primero se mergea el
+  de abajo y después se actualiza el de arriba.
 - Cada agente trabaja en su clon.
 
 ## Datos de STG
