@@ -1,0 +1,56 @@
+name: Respaldo
+
+# RB-4 · Todos los días y antes de cada publicación. Desde main copia PROD; desde una rama
+# ensayo/* copia STG. Las claves viven en el environment, y el de PROD solo admite main.
+on:
+  schedule:
+    - cron: '30 7 * * *' # 04:30 en Argentina
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: ['ensayo/*']
+
+concurrency:
+  group: respaldo-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  respaldo:
+    name: Respaldo con restauración de prueba
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'produccion-lectura' || 'ensayo' }}
+      deployment: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Copiar, cifrar, restaurar y guardar
+        env:
+          DESTINO: ${{ github.ref == 'refs/heads/main' && 'prod' || 'stg' }}
+          RESPALDO_DB_HOST: ${{ secrets.RESPALDO_DB_HOST }}
+          RESPALDO_DB_USUARIO: ${{ secrets.RESPALDO_DB_USUARIO }}
+          RESPALDO_DB_CLAVE: ${{ secrets.RESPALDO_DB_CLAVE }}
+          RESPALDO_CIFRADO: ${{ secrets.RESPALDO_CIFRADO }}
+          RESPALDO_LLAVE: ${{ secrets.RESPALDO_LLAVE }}
+        run: bash publicacion/respaldo/respaldo.sh
+
+  avisar:
+    name: Avisar si falló
+    needs: respaldo
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CORRIDA: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create -R "$GITHUB_REPOSITORY" --title "🚨 Falló el respaldo de $(date -u +%F)" --assignee "$GITHUB_REPOSITORY_OWNER" \
+            --body "El respaldo diario no terminó. El anterior sigue guardado. Detalle: $CORRIDA"
