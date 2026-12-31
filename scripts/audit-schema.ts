@@ -39,8 +39,8 @@ async function checkShadowFresca(appliedMigrations: string[]) {
 
   try {
     validateShadowFreshness(files, appliedMigrations)
-  } catch (err: any) {
-    console.error(err.message)
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : err)
     process.exit(1)
   }
 }

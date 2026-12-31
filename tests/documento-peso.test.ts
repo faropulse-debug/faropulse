@@ -94,7 +94,7 @@ describe.runIf(shouldRunIntegration)('Documento Peso (Integración contra STG)',
     // Probar get_ventas_mensuales
     const { data: mensuales, error: err1 } = await supabase.rpc('get_ventas_mensuales', { p_location_id: locationId });
     expect(err1).toBeNull();
-    const dataJulio = mensuales?.find((r: any) => r.mes === '2026-07' || r.mes === 7);
+    const dataJulio = mensuales?.find((r: { mes: string | number }) => r.mes === '2026-07' || r.mes === 7);
     expect(dataJulio).toBeDefined();
     expect(dataJulio.tickets).toBeGreaterThan(0);
     const netoMensual = dataJulio.tickets;
@@ -102,15 +102,15 @@ describe.runIf(shouldRunIntegration)('Documento Peso (Integración contra STG)',
     // Probar get_daily_sales_full (sumatoria) — debe coincidir con el mensual
     const { data: daily, error: err2 } = await supabase.rpc('get_daily_sales_full', { p_location_id: locationId });
     expect(err2).toBeNull();
-    const dailyJulio = daily?.filter((r: any) => r.fecha?.startsWith('2026-07'));
-    const totalDaily = dailyJulio.reduce((acc: number, row: any) => acc + row.tickets, 0);
+    const dailyJulio = daily?.filter((r: { fecha?: string }) => r.fecha?.startsWith('2026-07'));
+    const totalDaily = dailyJulio.reduce((acc: number, row: { tickets: number }) => acc + row.tickets, 0);
     expect(totalDaily).toBe(netoMensual);
 
     // Ticket Promedio — misma sumatoria, misma fuente, debe coincidir también
     const { data: ticketProm, error: err3 } = await supabase.rpc('get_ticket_promedio_full', { p_location_id: locationId });
     expect(err3).toBeNull();
-    const tpJulio = ticketProm?.filter((r: any) => r.fecha?.startsWith('2026-07'));
-    const totalTickets = tpJulio.reduce((acc: number, row: any) => acc + row.tickets, 0);
+    const tpJulio = ticketProm?.filter((r: { fecha?: string }) => r.fecha?.startsWith('2026-07'));
+    const totalTickets = tpJulio.reduce((acc: number, row: { tickets: number }) => acc + row.tickets, 0);
     expect(totalTickets).toBe(netoMensual);
   }, 30_000);
 });

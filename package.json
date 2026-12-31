@@ -9,7 +9,7 @@
     "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint app lib hooks types components",
+    "lint": "eslint .",
     "lint:assertions": "npx tsx scripts/audit-assertions.ts",
     "audit:secrets": "npx tsx scripts/audit-secrets.ts",
     "typecheck": "tsc --noEmit",

@@ -43,15 +43,15 @@ async function findByText(
   throw new Error(`Element with text "${text}" not found within ${timeoutMs}ms`)
 }
 
-function createQueryBuilder(resolveData: any, delayMs = 0) {
-  const builder: any = {
+function createQueryBuilder(resolveData: unknown, delayMs = 0) {
+  const builder: Record<string, unknown> = {
     select: vi.fn().mockImplementation(() => builder),
     eq: vi.fn().mockImplementation(() => builder),
     single: vi.fn().mockImplementation(async () => {
       if (delayMs > 0) await new Promise(r => setTimeout(r, delayMs))
       return resolveData
     }),
-    then: (onfulfilled: any, onrejected: any) => {
+    then: (onfulfilled: (value: unknown) => unknown, onrejected: (reason: unknown) => unknown) => {
       const p = delayMs > 0
         ? new Promise(r => setTimeout(r, delayMs)).then(() => resolveData)
         : Promise.resolve(resolveData)
@@ -83,11 +83,11 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
   })
 
   function setupSupabaseMock(options: {
-    profile?: any
-    memberships?: any[]
+    profile?: unknown
+    memberships?: unknown[]
     membershipsDelay?: number
   }) {
-    const mockClient: any = {
+    const mockClient = {
       auth: {
         onAuthStateChange: vi.fn((cb) => {
           authCallback = cb
@@ -175,10 +175,10 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
       }
 
       // 3. Unos ms después, el cliente resuelve la sesión y emite SIGNED_IN
-      const mockSession: any = {
+      const mockSession = {
         user: { id: 'u1', email: 'owner@faropulse.test' },
         access_token: 'valid-jwt',
-      }
+      } as unknown as Session
 
       await act(async () => {
         authCallback!('SIGNED_IN', mockSession)
@@ -215,10 +215,10 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
     })
 
     // Usuario inicia sesión con 0 memberships
-    const mockSession: any = {
+    const mockSession = {
       user: { id: 'u1', email: 'no-membership@faropulse.test' },
       access_token: 'valid-jwt',
-    }
+    } as unknown as Session
 
     await act(async () => {
       authCallback!('INITIAL_SESSION', null)
@@ -258,10 +258,10 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
         authCallback!('INITIAL_SESSION', null)
       })
 
-      const mockSession: any = {
+      const mockSession = {
         user: { id: 'u1', email: 'owner@faropulse.test' },
         access_token: event === 'TOKEN_REFRESHED' ? 'refreshed-jwt' : 'valid-jwt',
-      }
+      } as unknown as Session
 
       await act(async () => {
         authCallback!(event, mockSession)

@@ -6,36 +6,24 @@ import {
   ResponsiveContainer, CartesianGrid, Cell,
 } from 'recharts'
 import { ChartWrapper } from './ChartWrapper'
+import {
+  FaltaPnL, PE_STATUSES, STATUS_COLOR, STATUS_LABEL, buildPELookup, comparePE, missingPeriods, periodLabel,
+  type FinancialRow, type PEFields,
+} from './pe-shared'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface FinancialRow {
-  periodo:   string
-  categoria: string
-  concepto:  string
-  monto:     number
-}
-
-interface PEPoint {
+type PEPoint = PEFields & {
   name:        string
   periodo:     string
   ventas:      number
-  peMinimo:    number
-  peOperativo: number
-  peIdeal:     number
-  mc:          number
-  status:      'ideal' | 'operativo' | 'minimo' | 'bajo'
 }
+
+const NO_MONTHS: string[] = []
 
 type QuarterFilter = 'Q1' | 'Q2' | 'Q3' | 'Q4' | 'Año'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
-
-const MONTH_LABELS: Record<string, string> = {
-  '01': 'Ene', '02': 'Feb', '03': 'Mar', '04': 'Abr',
-  '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Ago',
-  '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dic',
-}
 
 const QUARTER_MONTHS: Record<string, number[]> = {
   Q1: [1, 2, 3],
@@ -44,26 +32,7 @@ const QUARTER_MONTHS: Record<string, number[]> = {
   Q4: [10, 11, 12],
 }
 
-const STATUS_COLOR = {
-  bajo:      '#ef4444',
-  minimo:    '#f59e0b',
-  operativo: '#f5820a',
-  ideal:     '#22c55e',
-} as const
-
-const STATUS_LABEL = {
-  bajo:      'Bajo PE Mínimo',
-  minimo:    'Sobre PE Mínimo',
-  operativo: 'Sobre PE Operativo',
-  ideal:     'Sobre PE Ideal (15% rent.)',
-} as const
-
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function formatPeriodo(p: string): string {
-  const [y, m] = p.split('-')
-  return `${MONTH_LABELS[m] || m} ${y.slice(2)}`
-}
 
 function formatMoney(v: number | null | undefined): string {
   if (v == null) return '-'
@@ -86,39 +55,11 @@ function formatPct(v: number): string {
 // ── Data Transform ────────────────────────────────────────────────────────────
 
 export function transformPEData(rows: FinancialRow[]): PEPoint[] {
-  const byPeriod = new Map<string, Record<string, number>>()
-
-  for (const row of rows) {
-    if (!byPeriod.has(row.periodo)) byPeriod.set(row.periodo, {})
-    byPeriod.get(row.periodo)![row.concepto] = row.monto
-  }
-
-  return Array.from(byPeriod.keys()).sort().map(periodo => {
-    const d = byPeriod.get(periodo)!
-
-    const ventas      = d['VENTAS_NOCHE']   || 0
-    const costos      = d['TOTAL_COSTOS']   || 0
-    const totalGastos = d['TOTAL_GASTOS']   || 0
-    const sueldos     = d['SUELDOS_CARGAS'] || 0
-    const liq         = d['LIQ_FINAL']      || 0
-    const alquiler    = d['ALQUILER']       || 0
-    const regalias    = d['REGALIAS']       || 0
-
-    // MC% = (VENTAS_NOCHE - TOTAL_COSTOS) / VENTAS_NOCHE
-    const mc = ventas > 0 ? (ventas - costos) / ventas : 0
-
-    // PE dinámicos por mes
-    const peMinimo    = mc > 0 ? (sueldos + liq + alquiler) / mc : 0
-    const peOperativo = mc > 0 ? totalGastos / mc               : 0
-    const peIdeal     = mc > 0.15 ? (totalGastos + regalias) / (mc - 0.15) : 0
-
-    const status: PEPoint['status'] =
-      ventas >= peIdeal       ? 'ideal'
-      : ventas >= peOperativo ? 'operativo'
-      : ventas >= peMinimo    ? 'minimo'
-      : 'bajo'
-
-    return { name: formatPeriodo(periodo), periodo, ventas, peMinimo, peOperativo, peIdeal, mc, status }
+  const lookup = buildPELookup(rows)
+  return [...new Set(rows.map(r => r.periodo))].sort().map(periodo => {
+    const pe     = lookup.get(periodo)
+    const ventas = pe?.ventas ?? 0
+    return { name: periodLabel(periodo), periodo, ventas, ...comparePE(ventas, pe) }
   })
 }
 
@@ -161,7 +102,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
       </div>
 
       {/* PE lines */}
-      {([
+      {d.status !== 'sin_pnl' && ([
         { label: 'PE Ideal (15% rent.)',     value: d.peIdeal,     color: '#22c55e' },
         { label: 'PE Operativo', value: d.peOperativo, color: '#f59e0b' },
         { label: 'PE Mínimo',    value: d.peMinimo,    color: '#ef4444' },
@@ -180,13 +121,15 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
       ))}
 
       {/* MC% */}
-      <div
-        className="flex justify-between items-center py-1.5 mt-1"
-        style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
-      >
-        <span className="text-white/40 text-xs">Margen de Contribución</span>
-        <span className="font-mono text-xs font-bold text-indigo-400">{formatPct(d.mc)}</span>
-      </div>
+      {d.status !== 'sin_pnl' && (
+        <div
+          className="flex justify-between items-center py-1.5 mt-1"
+          style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+        >
+          <span className="text-white/40 text-xs">Margen de Contribución</span>
+          <span className="font-mono text-xs font-bold text-indigo-400">{formatPct(d.mc)}</span>
+        </div>
+      )}
 
       {/* Status badge */}
       <div
@@ -207,10 +150,12 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
 
 interface PEEvolutivoChartProps {
   data:       FinancialRow[]
+  /** Meses con ventas, para avisar cuáles no tienen P&L. */
+  salesMonths?: string[]
   isLoading?: boolean
 }
 
-export default function PEEvolutivoChart({ data, isLoading }: PEEvolutivoChartProps) {
+export default function PEEvolutivoChart({ data, salesMonths = NO_MONTHS, isLoading }: PEEvolutivoChartProps) {
   const [quarter, setQuarter] = useState<QuarterFilter>('Año')
 
   const allPoints = useMemo(() => transformPEData(data), [data])
@@ -222,21 +167,28 @@ export default function PEEvolutivoChart({ data, isLoading }: PEEvolutivoChartPr
   }, [allPoints, quarter])
 
   const stats = useMemo(() => {
-    const total          = chartData.length
+    const withPnl        = chartData.filter(p => p.status !== 'sin_pnl')
+    const total          = withPnl.length
     const sobreOperativo = chartData.filter(p => p.status === 'ideal' || p.status === 'operativo').length
-    const avgMc          = total ? chartData.reduce((s, p) => s + p.mc, 0) / total : 0
+    const avgMc          = total ? withPnl.reduce((s, p) => s + p.mc, 0) / total : null
     const lastPoint      = chartData[chartData.length - 1] ?? null
     return { total, sobreOperativo, avgMc, lastPoint }
   }, [chartData])
+
+  const missing = useMemo(() => {
+    const withPnl = new Set(allPoints.filter(p => p.status !== 'sin_pnl').map(p => p.periodo))
+    const inQuarter = (p: string) => quarter === 'Año' || QUARTER_MONTHS[quarter].includes(Number(p.split('-')[1]))
+    return [...new Set([...salesMonths, ...missingPeriods(allPoints)])].filter(p => !withPnl.has(p) && inQuarter(p)).sort()
+  }, [allPoints, salesMonths, quarter])
 
   if (isLoading) {
     return <div className="animate-pulse rounded-2xl bg-white/5 h-[520px]" />
   }
 
-  if (!chartData.length) {
+  if (!allPoints.length) {
     return (
       <div className="rounded-2xl bg-white/5 border border-white/10 p-8 text-center text-white/40">
-        Sin datos financieros disponibles
+        Falta cargar el P&L
       </div>
     )
   }
@@ -287,13 +239,13 @@ export default function PEEvolutivoChart({ data, isLoading }: PEEvolutivoChartPr
                 <div className="text-right">
                   <div className="text-[10px] text-white/35 tracking-wider uppercase">MC% prom.</div>
                   <div className="font-mono text-base font-bold text-indigo-400">
-                    {formatPct(stats.avgMc)}
+                    {stats.avgMc === null ? '—' : formatPct(stats.avgMc)}
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] text-white/35 tracking-wider uppercase">Sobre Op.</div>
                   <div className="font-mono text-base font-bold text-amber-500">
-                    {stats.sobreOperativo}/{stats.total}
+                    {stats.total ? `${stats.sobreOperativo}/${stats.total}` : '—'}
                   </div>
                 </div>
               </>
@@ -319,6 +271,8 @@ export default function PEEvolutivoChart({ data, isLoading }: PEEvolutivoChartPr
             </button>
           ))}
         </div>
+
+        <FaltaPnL periodos={missing} />
 
         {/* Chart */}
         <div
@@ -424,8 +378,8 @@ export default function PEEvolutivoChart({ data, isLoading }: PEEvolutivoChartPr
         </div>
 
         {/* Status summary cards */}
-        <div className="grid grid-cols-4 gap-2 mt-4">
-          {(Object.keys(STATUS_COLOR) as PEPoint['status'][]).map(status => {
+        {stats.total > 0 && <div className="grid grid-cols-4 gap-2 mt-4">
+          {PE_STATUSES.map(status => {
             const count = chartData.filter(p => p.status === status).length
             const pct   = stats.total ? Math.round((count / stats.total) * 100) : 0
             return (
@@ -450,7 +404,7 @@ export default function PEEvolutivoChart({ data, isLoading }: PEEvolutivoChartPr
               </div>
             )
           })}
-        </div>
+        </div>}
       </div>
     </div>
   )
