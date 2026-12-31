@@ -26,6 +26,11 @@ on:
 #  pero sí es lo único que aceptan las RPCs SECURITY DEFINER — necesitan un
 #  JWT de usuario real (login qa-owner), no la service_role key.
 
+# Un push nuevo cancela la corrida anterior del mismo PR. En develop y main no se cancela nada.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
 
   # ── Job 1: Regression test contra STG ──────────────────────────────────────
@@ -35,6 +40,7 @@ jobs:
       github.ref == 'refs/heads/develop' ||
       github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       statuses: write
@@ -69,6 +75,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
