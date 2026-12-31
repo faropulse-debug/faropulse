@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { getSupabase } from '@/lib/supabase'
 import { firstNumberTimer, getUsageUser, trackSessionError } from '@/lib/usage'
 import { logger } from '@/lib/logger'
+import { readAllPnl } from '@/lib/pnl/leer'
 import { type VentaCanal }      from '@/src/lib/canal-helpers'
 import { type VentaFamilia }    from '@/src/lib/familia-helpers'
 import { type VentaDiaSemana }  from '@/src/lib/dia-semana-helpers'
@@ -113,7 +114,8 @@ function runAllRPCs(locationId: string, onFirstNumber: () => void) {
       if (!res.error && res.data?.length) onFirstNumber()
       return res
     }),
-    getSupabase().rpc('get_financial_results',     { p_location_id: locationId }),
+    readAllPnl((from, to) => getSupabase().rpc('get_financial_results', { p_location_id: locationId })
+      .order('periodo').order('categoria').order('concepto').range(from, to)),
     getSupabase().rpc('get_ventas_por_canal',      { p_location_id: locationId }),
     getSupabase().rpc('get_ventas_por_familia',    { p_location_id: locationId }),
     getSupabase().rpc('get_ventas_por_dia_semana', { p_location_id: locationId }),
