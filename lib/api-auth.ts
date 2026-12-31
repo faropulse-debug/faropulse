@@ -3,7 +3,6 @@ import { createClient }       from '@supabase/supabase-js'
 import { NextResponse }       from 'next/server'
 import type { NextRequest }   from 'next/server'
 import type { Role }          from '@/types/auth'
-import { withoutClosedSession } from '@/lib/closed-session'
 
 /**
  * Validates that the caller has an authenticated session.
@@ -36,7 +35,7 @@ export async function requireUser(req: NextRequest): Promise<{ userId: string } 
     // Cookie path: standard browser session managed by @supabase/ssr.
     const supabase = createServerClient(url, anon, {
       cookies: {
-        getAll: () => withoutClosedSession(req.cookies.getAll()),
+        getAll: () => req.cookies.getAll(),
         setAll: () => {},  // read-only check — we don't need to forward refreshed cookies
       },
     })

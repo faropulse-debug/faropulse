@@ -283,18 +283,4 @@ describe('S2-0: race de INITIAL_SESSION en /role-select', () => {
     const sawNoAccess = await sawNoAccessDuringSession('SIGNED_IN', 50)
     expect(sawNoAccess).toBe(false)
   })
-
-  it.each([['cerrada', 's1', false], ['abierta', 's2', true]])(
-    'otra pestaña avisa que renovó una sesión %s', async (_, id, enters) => {
-      document.cookie = 'faro_sesion_cerrada=s1; path=/'
-      setupSupabaseMock({})
-      await act(async () => root.render(<AuthProvider><RoleSelectPage /></AuthProvider>))
-      const token = `x.${btoa(JSON.stringify({ session_id: id }))}.x`
-      await act(async () => {
-        authCallback?.('TOKEN_REFRESHED', { access_token: token, user: { id: 'u1', email: 'a@faropulse.test' } } as Session)
-        await new Promise(r => setTimeout(r, 50))
-      })
-      expect(supabaseLib.getSupabase().from).toHaveBeenCalledTimes(enters ? 2 : 0)
-      document.cookie = 'faro_sesion_cerrada=; path=/; max-age=0'
-    })
 })

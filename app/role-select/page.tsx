@@ -433,14 +433,6 @@ export default function RoleSelectPage() {
     router.push(href)
   }
 
-  async function handleSignOut() {
-    try {
-      await signOut()
-    } finally {
-      router.push('/login')
-    }
-  }
-
   const firstName = user?.profile.full_name?.trim().split(/\s+/)[0]
   const isModuleStep = Boolean(selectedMembership)
   // Without a loaded user there is no answer about access: never say "sin acceso".
@@ -499,7 +491,7 @@ export default function RoleSelectPage() {
           <SessionProblem
             message={status === 'signed_out' ? 'Tu sesión se cerró.' : error ?? 'No pudimos cargar tus locales.'}
             onRetry={status === 'signed_out' ? undefined : retry}
-            onSignOut={handleSignOut}
+            onSignOut={signOut}
           />
         ) : memberships.length === 0 ? (
           <p style={{
@@ -556,7 +548,7 @@ export default function RoleSelectPage() {
 
         {/* Sign out */}
         {!isBlocked && <button
-          onClick={handleSignOut}
+          onClick={signOut}
           className="mt-7 cursor-pointer px-4 py-2 text-sm text-white/60 transition-colors hover:text-white sm:mt-12"
         >
           Cerrar sesión
