@@ -10,7 +10,7 @@ const { mfa, rpc, getUser, admins, onAuthStateChange, getSession, reloadAt } = v
 }))
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ auth: { mfa, onAuthStateChange, getSession }, rpc }) }))
 vi.mock('@/lib/navigate', () => ({ reloadAt }))
-vi.mock('@/lib/session', () => ({ closeSession: vi.fn() }))
+vi.mock('@/lib/session', async original => ({ ...await original<typeof import('@/lib/session')>(), closeSession: vi.fn() }))
 vi.mock('@supabase/ssr', () => ({ createServerClient: () => ({ auth: { getUser } }) }))
 vi.mock('@supabase/supabase-js', () => {
   const chain: Record<string, unknown> = {}
@@ -143,6 +143,45 @@ describe('SF-6 · la sesión cambia con la pantalla abierta', () => {
     expect(reloadAt).not.toHaveBeenCalled()
   })
 
+  it('un cierre que el servidor no confirmó saca los datos aunque la ventana siga a la vista', async () => {
+    await inside()
+    await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'otra-cosa' })) })
+    expect(text()).toContain('Cliente Uno')
+    await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'faro-sesion-cerrada' })) })
+    expect(text()).not.toContain('Cliente Uno')
+    expect(reloadAt).toHaveBeenCalledExactlyOnceWith('/plataforma')
+  })
+
+  it('un cierre sin ningún aviso se nota al recuperar el foco', async () => {
+    await inside()
+    getSession.mockResolvedValue({ data: { session: null }, error: null })
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(text()).not.toContain('Cliente Uno')
+  })
+
+  it.each([
+    ['código correcto', { error: null }],
+    ['activación vencida', { error: { code: 'mfa_factor_not_found' } }],
+    ['código equivocado', { error: { code: 'mfa_verification_failed' } }],
+  ])('una comprobación que contesta después de irse no trae nada de vuelta: %s', async (_, late) => {
+    for (const leave of [() => emit('SIGNED_OUT', null), () => emit('SIGNED_IN', session('otra', 'aal1'))]) {
+      let answer = (_: unknown) => {}
+      level('aal1'); factors([])
+      mfa.enroll.mockClear(); onAuthStateChange.mockClear()
+      mfa.challengeAndVerify.mockReturnValue(new Promise(resolve => { answer = resolve }))
+      await render(<PlataformaPage />)
+      await emit('SIGNED_IN', session('admin', 'aal1'))
+      await type('123456'); await click('Activar')
+      await leave()
+      await act(async () => answer(late))
+      expect(box.querySelector('form')).toBeNull()
+      expect(text()).not.toContain('CLAVE')
+      expect(mfa.enroll).toHaveBeenCalledOnce()
+      expect(rpc).not.toHaveBeenCalled()
+      await act(async () => root.unmount())
+    }
+  })
+
   it('un cierre que no avisó se nota al volver a la pestaña', async () => {
     await inside()
     getSession.mockResolvedValue({ data: { session: null }, error: null })
@@ -189,12 +228,16 @@ describe('SF-6 · quién llega a la pantalla', () => {
     expect((await visit()).headers.get('location')).toBe('http://localhost/login')
   })
 
-  it('una cuenta común, o una consulta que falla, no entra', async () => {
-    signedIn()
-    for (const answer of [{ data: null, error: null }, { data: null, error: { code: 'XX000' } }]) {
-      admins.mockResolvedValueOnce(answer)
-      expect((await visit()).headers.get('location')).toBe('http://localhost/role-select')
-    }
+  it('una cuenta común no entra', async () => {
+    signedIn(); admins.mockResolvedValue({ data: null, error: null })
+    expect((await visit()).headers.get('location')).toBe('http://localhost/role-select')
+  })
+
+  it('si no se puede comprobar no entra, y lo dice', async () => {
+    signedIn(); admins.mockResolvedValue({ data: null, error: { code: 'XX000' } })
+    const res = await visit()
+    expect([res.status, res.headers.get('location'), res.headers.get('x-middleware-next')]).toEqual([503, null, null])
+    expect(await res.text()).toContain('No se pudo comprobar tu acceso')
   })
 
   it('la cuenta administradora entra', async () => {

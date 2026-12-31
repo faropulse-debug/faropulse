@@ -3,7 +3,7 @@
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { getSupabase } from '@/lib/supabase'
-import { closeSession } from '@/lib/session'
+import { closeSession, SESSION_CLOSED_KEY } from '@/lib/session'
 import { reloadAt } from '@/lib/navigate'
 import { ClientStatus } from '@/components/plataforma/ClientStatus'
 
@@ -46,57 +46,54 @@ async function nextStep(): Promise<Step> {
 }
 
 export default function PlataformaPage() {
-  const [step, setStep] = useState<Step>({ name: 'cargando' })
-  const [attempt, setAttempt] = useState(0)
-  /** Activar crea una clave: si React monta dos veces, se comparte la misma consulta. */
-  const running = useRef<{ attempt: number; step: Promise<Step> } | null>(null)
-  /** La cuenta con la que se abrió la pantalla. */
-  const account = useRef<string | null>(null)
-  const [notice, setNotice] = useState('')
+  /** Cada vuelta arma los pasos de cero; `null` es que la sesión se fue y no se muestra nada. */
+  const [visit, setVisit] = useState<{ id: number; notice: string } | null>({ id: 0, notice: '' })
   const inside = useRef(false)
-  useEffect(() => { inside.current = step.name === 'adentro' }, [step])
+  const restart = useCallback((notice = '') => {
+    inside.current = false
+    setVisit(now => now && { id: now.id + 1, notice })
+  }, [])
+  const onInside = useCallback(() => { inside.current = true }, [])
 
-  useEffect(() => {
-    if (attempt < 0) return // se está yendo
-    let cancelled = false
-    if (running.current?.attempt !== attempt) running.current = { attempt, step: nextStep() }
-    running.current.step
-      .then(next => { if (!cancelled) setStep(next) })
-      .catch(() => { if (!cancelled) setStep({ name: 'error' }) })
-    return () => { cancelled = true }
-  }, [attempt])
-
-  const restart = useCallback((why = '') => { setNotice(why); setStep({ name: 'cargando' }); setAttempt(n => n + 1) }, [])
-
-  // La sesión puede cerrarse o cambiar desde otra pestaña: lo que hay en pantalla se saca en
-  // el momento, y se vuelve a preguntar todo.
+  // La sesión puede cerrarse o cambiar desde otra ventana: se desarma lo que hay en pantalla en
+  // el momento, y con eso las respuestas que falten llegar ya no tienen dónde mostrarse.
   useEffect(() => {
     const { auth } = getSupabase()
+    let account: string | null = null
     let left = false
     function leave() {
       if (left) return
       left = true
-      setAttempt(-1)
-      setStep({ name: 'cargando' })
+      setVisit(null)
       reloadAt('/plataforma') // proxy.ts decide a dónde va quien haya ahora
     }
     function follow(session: Session | null) {
       if (left) return
-      if (!session || (account.current && account.current !== session.user.id)) { leave(); return }
-      account.current = session.user.id
+      if (!session || (account && account !== session.user.id)) { leave(); return }
+      account = session.user.id
       if (inside.current && !hasDoubleCheck(session)) restart()
     }
     const { data: { subscription } } = auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       // Antes de tener sesión puede llegar un aviso vacío: no es un cierre.
       if (session || event === 'SIGNED_OUT') follow(session)
     })
-    // Un cierre sin conexión no avisa a las otras pestañas: se mira al volver a esta.
-    const onVisible = () => {
+    // Si el servidor no confirmó el cierre, Supabase no avisa: avisa closeSession().
+    const onStorage = (e: StorageEvent) => { if (e.key === SESSION_CLOSED_KEY) leave() }
+    // Y si la sesión se fue sin ningún aviso, se nota al volver a esta ventana.
+    const check = () => {
       if (document.visibilityState !== 'visible') return
       auth.getSession().then(({ data, error }: { data: { session: Session | null }; error: unknown }) => { if (!error) follow(data.session) }).catch(() => {})
     }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => { left = true; subscription.unsubscribe(); document.removeEventListener('visibilitychange', onVisible) }
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      left = true
+      subscription.unsubscribe()
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
   }, [restart])
 
   return (
@@ -109,25 +106,60 @@ export default function PlataformaPage() {
           Cerrar sesión
         </button>
       </header>
-
-      {step.name === 'cargando' && <p role="status" className="text-center text-gray-400">Cargando...</p>}
-      {step.name === 'error' && (
-        <div role="alert" className="text-center">
-          <p className="mb-4 text-gray-200">No se pudo cargar. Revisá tu conexión y probá de nuevo.</p>
-          <button type="button" onClick={() => restart()} className="min-h-11 rounded-lg bg-amber-500 px-5 font-medium text-gray-950 hover:bg-amber-400">Reintentar</button>
-        </div>
-      )}
-      {(step.name === 'activar' || step.name === 'codigo') && (
-        <CodeForm key={step.factorId} step={step} notice={notice} onVerified={() => setStep({ name: 'adentro' })} onExpired={() => restart('Ese código QR ya no sirve, porque la activación se abrió de nuevo. Usá el que se muestra ahora.')} />
-      )}
-      {step.name === 'adentro' && <ClientStatus />}
+      {visit ? <Steps key={visit.id} notice={visit.notice} onInside={onInside} onRestart={restart} /> : <Loading />}
     </main>
+  )
+}
+
+const Loading = () => <p role="status" className="text-center text-gray-400">Cargando...</p>
+
+interface StepsProps {
+  /** Por qué se empezó de nuevo, si pasó. */
+  notice: string
+  onInside: () => void
+  onRestart: (notice?: string) => void
+}
+
+function Steps({ notice, onInside, onRestart }: StepsProps) {
+  const [step, setStep] = useState<Step>({ name: 'cargando' })
+  /** Activar crea una clave: si React corre dos veces el efecto, se comparte la misma consulta. */
+  const running = useRef<Promise<Step> | null>(null)
+  /** Falso cuando esto ya no está en pantalla: lo que llegue después se ignora. */
+  const live = useRef(false)
+
+  const show = useCallback((next: Step) => {
+    if (!live.current) return
+    if (next.name === 'adentro') onInside()
+    setStep(next)
+  }, [onInside])
+
+  useEffect(() => {
+    live.current = true
+    running.current ??= nextStep()
+    running.current.then(show, () => show({ name: 'error' }))
+    return () => { live.current = false }
+  }, [show])
+
+  if (step.name === 'cargando') return <Loading />
+  if (step.name === 'error') {
+    return (
+      <div role="alert" className="text-center">
+        <p className="mb-4 text-gray-200">No se pudo cargar. Revisá tu conexión y probá de nuevo.</p>
+        <button type="button" onClick={() => onRestart()} className="min-h-11 rounded-lg bg-amber-500 px-5 font-medium text-gray-950 hover:bg-amber-400">Reintentar</button>
+      </div>
+    )
+  }
+  if (step.name === 'adentro') return <ClientStatus />
+  return (
+    <CodeForm
+      step={step} notice={notice} onVerified={() => show({ name: 'adentro' })}
+      onExpired={() => { if (live.current) onRestart('Ese código QR ya no sirve, porque la activación se abrió de nuevo. Usá el que se muestra ahora.') }}
+    />
   )
 }
 
 interface CodeFormProps {
   step: Extract<Step, { name: 'activar' | 'codigo' }>
-  /** Por qué se empezó de nuevo, si pasó. */
   notice: string
   onVerified: () => void
   onExpired: () => void
