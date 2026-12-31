@@ -57,11 +57,13 @@ Tano mira la pantalla antes del release.
    veredicto publicado en el PR.
 10. Evidencia en rutas persistentes del repo (docs/qa/), nunca en /tmp (WSL lo borra).
 11. UNA DEFINICIÓN, UN LUGAR. No dupliques reglas de negocio ni doctrina.
-12. REPO PÚBLICO. Mientras lo sea, ningún PR, commit ni comentario describe una
-    vulnerabilidad abierta ni incluye SQL para PROD. Eso va solo en la respuesta a
-    Tano. Esta regla les gana a todas las que piden documentar o publicar algo.
+12. COMO SI FUERA PRIVADO, PERO ES PÚBLICO. Ningún PR, commit ni comentario describe una
+    vulnerabilidad abierta, incluye SQL para PROD ni cuenta detalles de PROD. Eso va solo
+    en la respuesta a Tano. Esta regla les gana a todas las que piden documentar o publicar algo.
     Las migraciones se siguen versionando en supabase/migrations/, con texto
     neutro; lo que no se publica es el bloque que se ejecuta en PROD.
+13. COMANDO BLOQUEADO. Si un filtro o un permiso bloquea un comando, no busques otra forma
+    de correrlo. Frená ese paso y contáselo a Tano.
 
 ## Autonomía
 - DEVELOP: Claude Code mergea sin preguntar, con merge commit, si los checks están en
@@ -74,9 +76,10 @@ Tano mira la pantalla antes del release.
   coincide y termina con una tabla de control. Se corre una vez: si falla o se corta la
   conexión, se lee el estado antes de cualquier otro intento. Cada corrida se registra en
   el PR, sin el SQL. Regla transitoria (Tano, 31/12/2026): termina con RB-7.
-- FRENAR Y PREGUNTAR: NO APTO tras 3 rondas, CI rojo sin causa clara, borrar datos,
+- FRENAR Y PREGUNTAR: NO APTO tras la ronda extra (ver "Traspaso entre agentes"), CI rojo sin causa clara, borrar datos,
   cambiar quién ve o hace algo fuera de la historia, contratar un servicio, gastar
-  plata o una decisión de producto. Se frena ese tema y se sigue con el resto.
+  plata o una decisión de producto. Se frena ese tema y se sigue con el resto: una
+  pregunta a Tano no detiene la tanda.
 - Las preguntas se juntan y van con recomendación al cierre de la tanda.
 
 ## Claude Code
@@ -154,10 +157,12 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - El veredicto lo publica quien llamó, completo y sin editar, en el PR, firmado [Codex QA] o
   [Claude Code review]. Excepción: si detalla una vulnerabilidad abierta, no se
   publica; se le muestra a Tano (regla 12).
-- En toda revisión, Codex separa sus hallazgos en BLOQUEANTE (lo introduce o empeora
-  este PR) y PREEXISTENTE O MENOR (se anota para otro PR). Solo los bloqueantes
-  justifican un NO APTO. Esta regla va al final de cada criterio que se le pasa.
-- Máximo 3 rondas. Sin acuerdo: frenar y elevar a Tano las dos posturas.
+- En toda revisión, Codex separa sus hallazgos en BLOQUEANTE y BACKLOG. BLOQUEA por: datos
+  expuestos, perdidos o alterados, números mal, permisos de más o una falla en el uso
+  normal. Lo raro y sin ese daño va al backlog y no bloquea. Solo los bloqueantes justifican un NO APTO. Esta regla va al final de cada criterio que se le pasa.
+- 3 rondas ordinarias. Si la tercera da NO APTO, se simplifica el diseño o se separa esa parte
+  y se hace UNA ronda más, sin preguntar. Si tampoco pasa, el tema queda estacionado y se
+  eleva a Tano. Nunca se mergea sin APTO.
 - Si un PR nace de otro, no se actualizan los dos por separado. Primero se mergea el
   de abajo y después se actualiza el de arriba.
 - Cada agente trabaja en su clon.
