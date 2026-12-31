@@ -1,0 +1,66 @@
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FinancialResult } from '@/hooks/useDashboardData'
+
+let role: string | null, ctx: { data: unknown; isLoading: boolean }
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ role }) }));
+vi.mock('@/providers/DashboardDataProvider', () => ({ useDashboardDataCtx: () => ctx }));
+
+import { buildPlainConclusion } from '@/src/components/widgets/sections/EstadoNegocioSection'
+import { ResultadoPnL } from '@/src/components/widgets/sections/ResultadoPnL'
+
+const pnl = (periodo: string, resultado: number, ventas = 1000): FinancialResult[] => [
+  { periodo, categoria: 'VENTAS', concepto: 'VENTAS_NOCHE', monto: ventas },
+  { periodo, categoria: 'RESULTADO', concepto: 'RESULTADO_NETO', monto: resultado },
+]
+
+describe('PD-1 · el Resumen dice si el local ganó plata', () => {
+  let container: HTMLElement
+  const text = async (rows: FinancialResult[], failed = false) => {
+    ctx = { data: { financialResults: rows, financialResultsFailed: failed }, isLoading: false }
+    const root = createRoot(container)
+    await act(async () => root.render(<ResultadoPnL />))
+    const shown = container.textContent
+    await act(async () => root.unmount())
+    return shown
+  }
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    role = 'owner'
+    container = document.createElement('div')
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('usa el último P&L cargado, venga en el orden que venga, y muestra su mes', async () => {
+    expect(await text([...pnl('2026-11', 1234567.4), ...pnl('2026-10', -5)]))
+      .toBe('En noviembre de 2026 el local ganó $1.234.567.Según el último P&L cargado.')
+  })
+  it('una pérdida se dice como pérdida', async () => {
+    expect(await text(pnl('2026-01', -2500))).toContain('En enero de 2026 el local perdió $2.500.')
+  })
+  it('en cero, ni ganó ni perdió', async () => {
+    expect(await text(pnl('2026-01', -0.3))).toContain('el local no ganó ni perdió plata.')
+  })
+  it('sin P&L lo dice; uno sin ventas no cuenta', async () => {
+    const missing = 'Falta cargar el P&L. Sin él no se sabe si el local ganó plata.'
+    expect(await text([])).toBe(missing)
+    expect(await text(pnl('2026-11', 0, 0))).toBe(missing)
+    expect(await text([...pnl('2026-10', 10), ...pnl('2026-11', 0, 0)])).toContain('En octubre de 2026')
+  })
+  it('si no se pudo leer, no dice que falta cargarlo', async () => {
+    expect(await text([], true)).toBe('No pudimos leer el P&L. Recargá la página para volver a intentar.')
+  })
+  it.each([['owner', true], ['manager', true], ['super_admin', true], ['encargado', false], ['staff', false], [null, false]])(
+    'rol %s: %s', async (r, sees) => {
+      role = r
+      expect((await text(pnl('2026-11', 10))) !== '').toBe(sees)
+    })
+})
+
+it('el Resumen habla de facturación por pedido, no de lo que deja', () => {
+  const period = (pedidos: number) => ({ desde: '2026-11-01', hasta: '2026-11-30', ventas: 0, pedidos, comensales: 0 })
+  expect(buildPlainConclusion(period(103), period(100), 1500, 1000)).toContain('cada pedido factura $500 más.')
+  expect(buildPlainConclusion(period(103), period(100), 1000, 1500)).toContain('cada pedido factura $500 menos.')
+  expect(buildPlainConclusion(period(130), period(100), 1000, 1000)).toContain('Cada pedido factura prácticamente lo mismo.')
+})
