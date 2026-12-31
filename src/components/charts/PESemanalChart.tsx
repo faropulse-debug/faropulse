@@ -6,6 +6,10 @@ import {
   ResponsiveContainer, CartesianGrid, ReferenceLine,
 } from 'recharts'
 import { ChartWrapper } from './ChartWrapper'
+import {
+  FaltaPnL, LimiteMargen, PE_STATUSES, STATUS_COLOR, STATUS_LABEL, buildPELookup, comparePE, marginLimit, missingPeriods,
+  type FinancialRow, type PEFields,
+} from './pe-shared'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -15,23 +19,11 @@ export interface WeeklySaleRow {
   tickets: number
 }
 
-interface FinancialRow {
-  periodo:   string  // "2025-03"
-  categoria: string
-  concepto:  string
-  monto:     number
-}
-
-interface PEWeekPoint {
+type PEWeekPoint = PEFields & {
   name:        string   // "10 Mar"
   semana:      string   // ISO date
   periodo:     string   // "2025-03"
   ventas:      number
-  peMinimo:    number
-  peOperativo: number
-  peIdeal:     number
-  mc:          number
-  status:      'ideal' | 'operativo' | 'minimo' | 'bajo'
   monthChange: boolean  // true if first week of a new month in the filtered set
 }
 
@@ -51,20 +43,6 @@ const QUARTER_MONTHS: Record<string, number[]> = {
   Q3: [7, 8, 9],
   Q4: [10, 11, 12],
 }
-
-const STATUS_COLOR = {
-  bajo:      '#ef4444',
-  minimo:    '#f59e0b',
-  operativo: '#f5820a',
-  ideal:     '#22c55e',
-} as const
-
-const STATUS_LABEL = {
-  bajo:      'Bajo PE Mínimo',
-  minimo:    'Sobre PE Mínimo',
-  operativo: 'Sobre PE Operativo',
-  ideal:     'Sobre PE Ideal (15% rent.)',
-} as const
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -106,33 +84,7 @@ export function transformPESemanal(
   salesRows:     WeeklySaleRow[],
   financialRows: FinancialRow[],
 ): PEWeekPoint[] {
-  // Build PE lookup by periodo (YYYY-MM) → weekly PE values
-  const byPeriod = new Map<string, Record<string, number>>()
-  for (const row of financialRows) {
-    if (!byPeriod.has(row.periodo)) byPeriod.set(row.periodo, {})
-    byPeriod.get(row.periodo)![row.concepto] = row.monto
-  }
-
-  const peLookup = new Map<string, { peMinimo: number; peOperativo: number; peIdeal: number; mc: number }>()
-  for (const [periodo, d] of byPeriod) {
-    const [yr, mo]    = periodo.split('-').map(Number)
-    const weeks       = weeksInMonth(yr, mo)
-
-    const ventas      = d['VENTAS_NOCHE']   || 0
-    const costos      = d['TOTAL_COSTOS']   || 0
-    const totalGastos = d['TOTAL_GASTOS']   || 0
-    const sueldos     = d['SUELDOS_CARGAS'] || 0
-    const liq         = d['LIQ_FINAL']      || 0
-    const alquiler    = d['ALQUILER']       || 0
-    const regalias    = d['REGALIAS']       || 0
-
-    const mc          = ventas > 0 ? (ventas - costos) / ventas : 0
-    const peMinimo    = mc > 0 ? (sueldos + liq + alquiler) / mc / weeks : 0
-    const peOperativo = mc > 0 ? totalGastos / mc / weeks                : 0
-    const peIdeal     = mc > 0.15 ? (totalGastos + regalias) / (mc - 0.15) / weeks : 0
-
-    peLookup.set(periodo, { peMinimo, peOperativo, peIdeal, mc })
-  }
+  const peLookup = buildPELookup(financialRows, weeksInMonth)
 
   // Sort sales chronologically
   const sorted = [...salesRows].sort((a, b) => a.semana.localeCompare(b.semana))
@@ -140,14 +92,7 @@ export function transformPESemanal(
   return sorted.map((row, idx) => {
     // Period = month of the Monday that starts the week
     const periodo = row.semana.substring(0, 7)
-    const pe      = peLookup.get(periodo) ?? { peMinimo: 0, peOperativo: 0, peIdeal: 0, mc: 0 }
     const ventas  = Number(row.ventas)
-
-    const status: PEWeekPoint['status'] =
-      ventas >= pe.peIdeal       ? 'ideal'
-      : ventas >= pe.peOperativo ? 'operativo'
-      : ventas >= pe.peMinimo    ? 'minimo'
-      : 'bajo'
 
     // Detect month boundary for reference lines
     const prevPeriodo = idx > 0 ? sorted[idx - 1].semana.substring(0, 7) : null
@@ -158,12 +103,8 @@ export function transformPESemanal(
       semana:      row.semana,
       periodo,
       ventas,
-      peMinimo:    pe.peMinimo,
-      peOperativo: pe.peOperativo,
-      peIdeal:     pe.peIdeal,
-      mc:          pe.mc,
-      status,
       monthChange,
+      ...comparePE(ventas, peLookup.get(periodo)),
     }
   })
 }
@@ -178,7 +119,7 @@ function StatusDot(props: RCDot) {
   return (
     <circle
       cx={cx} cy={cy} r={4}
-      fill={STATUS_COLOR[payload.status as PEWeekPoint['status']]}
+      fill={STATUS_COLOR[payload.status]}
       stroke="#0a0a12"
       strokeWidth={2}
     />
@@ -191,7 +132,7 @@ function StatusActiveDot(props: RCDot) {
   return (
     <circle
       cx={cx} cy={cy} r={6}
-      fill={STATUS_COLOR[payload.status as PEWeekPoint['status']]}
+      fill={STATUS_COLOR[payload.status]}
       stroke="#0a0a12"
       strokeWidth={2}
     />
@@ -243,11 +184,11 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
       </div>
 
       {/* PE lines */}
-      {([
+      {d.status !== 'sin_pnl' && ([
         { label: 'PE Ideal (15% rent.)',     value: d.peIdeal,     color: '#22c55e' },
         { label: 'PE Operativo', value: d.peOperativo, color: '#f59e0b' },
         { label: 'PE Mínimo',    value: d.peMinimo,    color: '#ef4444' },
-      ] as const).map(({ label, value, color }) => (
+      ] as const).map(({ label, value, color }) => value !== null && (
         <div
           key={label}
           className="flex justify-between items-center py-1"
@@ -262,13 +203,15 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
       ))}
 
       {/* MC% */}
-      <div
-        className="flex justify-between items-center py-1.5 mt-1"
-        style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
-      >
-        <span className="text-white/40 text-xs">MC% del mes</span>
-        <span className="font-mono text-xs font-bold text-indigo-400">{formatPct(d.mc)}</span>
-      </div>
+      {d.status !== 'sin_pnl' && (
+        <div
+          className="flex justify-between items-center py-1.5 mt-1"
+          style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+        >
+          <span className="text-white/40 text-xs">MC% del mes</span>
+          <span className="font-mono text-xs font-bold text-indigo-400">{formatPct(d.mc)}</span>
+        </div>
+      )}
 
       {/* Status badge */}
       <div
@@ -281,6 +224,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
       >
         {STATUS_LABEL[d.status]}
       </div>
+      {marginLimit(d.mc) && <div className="mt-2 max-w-[240px] text-xs text-white/60">{marginLimit(d.mc)}</div>}
     </div>
   )
 }
@@ -314,12 +258,15 @@ export default function PESemanalChart({ salesData, financialData, isLoading }: 
   )
 
   const stats = useMemo(() => {
-    const total          = chartData.length
+    const withPnl        = chartData.filter(p => p.status !== 'sin_pnl')
+    const total          = withPnl.length
     const sobreOperativo = chartData.filter(p => p.status === 'ideal' || p.status === 'operativo').length
-    const avgMc          = total ? chartData.reduce((s, p) => s + p.mc, 0) / total : 0
+    const avgMc          = total ? withPnl.reduce((s, p) => s + p.mc, 0) / total : null
     const lastPoint      = chartData[chartData.length - 1] ?? null
     return { total, sobreOperativo, avgMc, lastPoint }
   }, [chartData])
+
+  const missing = useMemo(() => missingPeriods(chartData), [chartData])
 
   if (isLoading) {
     return <div className="animate-pulse rounded-2xl bg-white/5 h-[480px]" />
@@ -379,13 +326,13 @@ export default function PESemanalChart({ salesData, financialData, isLoading }: 
                 <div className="text-right">
                   <div className="text-[10px] text-white/35 tracking-wider uppercase">MC% prom.</div>
                   <div className="font-mono text-base font-bold text-indigo-400">
-                    {formatPct(stats.avgMc)}
+                    {stats.avgMc === null ? '—' : formatPct(stats.avgMc)}
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] text-white/35 tracking-wider uppercase">Sobre Op.</div>
                   <div className="font-mono text-base font-bold text-amber-500">
-                    {stats.sobreOperativo}/{stats.total}
+                    {stats.total ? `${stats.sobreOperativo}/${stats.total}` : '—'}
                   </div>
                 </div>
               </>
@@ -411,6 +358,9 @@ export default function PESemanalChart({ salesData, financialData, isLoading }: 
             </button>
           ))}
         </div>
+
+        <FaltaPnL periodos={missing} />
+        <LimiteMargen points={chartData} />
 
         {/* Chart */}
         <div
@@ -530,8 +480,8 @@ export default function PESemanalChart({ salesData, financialData, isLoading }: 
         </div>
 
         {/* Status summary cards */}
-        <div className="grid grid-cols-4 gap-2 mt-4">
-          {(Object.keys(STATUS_COLOR) as PEWeekPoint['status'][]).map(status => {
+        {stats.total > 0 && <div className="grid grid-cols-4 gap-2 mt-4">
+          {PE_STATUSES.map(status => {
             const count = chartData.filter(p => p.status === status).length
             const pct   = stats.total ? Math.round((count / stats.total) * 100) : 0
             return (
@@ -556,7 +506,7 @@ export default function PESemanalChart({ salesData, financialData, isLoading }: 
               </div>
             )
           })}
-        </div>
+        </div>}
       </div>
     </div>
   )

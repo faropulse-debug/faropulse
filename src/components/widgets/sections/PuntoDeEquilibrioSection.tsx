@@ -19,6 +19,7 @@ export function PuntoDeEquilibrioSection({ locationId: _locationId }: Props) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', opacity: isRefreshing ? 0.6 : 1, transition: 'opacity 0.3s' }}>
         <PEEvolutivoChart
           data={data?.financialResults ?? []}
+          salesMonths={data?.ventasMensuales.map(v => v.mes)}
           isLoading={isLoading}
         />
         <PESemanalChart

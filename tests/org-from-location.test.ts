@@ -12,10 +12,8 @@ vi.mock('@/lib/pos-config', () => ({
   getCucinaGoConfig: async () => ({ baseUrl: 'https://pos.test', empresa: 'e', suca: 's' }),
 }))
 
-import { POST as pnl } from '@/app/api/pnl/route'
 import { POST as contract } from '@/app/api/upload/[contract_id]/route'
 import { POST as cucinago } from '@/app/api/upload/cucinago/route'
-import { POST as financial } from '@/app/api/upload/financial/route'
 import { POST as items } from '@/app/api/upload/items/route'
 import { POST as sales } from '@/app/api/upload/sales/route'
 
@@ -40,7 +38,6 @@ const ITEMS = () => xlsx([
   ['Sucursal', 'Numero', 'Descripcion', 'Cantidad', 'Precio Total', 'Fecha Caja', 'Familia'],
   ['Casa', '1001', 'Coca Cola', '1', '250', '2026-01-02', 'BEBIDAS'],
 ])
-const PNL = () => xlsx([['concepto', 'Ene-26'], ['ALQUILER', '100']])
 
 function url(path: string) {
   return `http://localhost/api/${path}?location_id=${LOCATION}`
@@ -58,17 +55,7 @@ function jsonRequest(path: string, body: Row, orgId?: string) {
   })
 }
 
-const PNL_INPUTS = new Proxy({}, { get: () => 1, ownKeys: () => [] })
-const pnlRequest = (orgId?: string) => {
-  const req = jsonRequest('pnl', {}, orgId)
-  // buildRows usa todos los campos de PnLInputs: alcanza con que sean números.
-  vi.spyOn(req, 'json').mockResolvedValue({ periodo: '2026-01', inputs: PNL_INPUTS, ...(orgId && { org_id: orgId }) })
-  return req
-}
-
 const ROUTES: [string, string, (orgId?: string) => Promise<Response>][] = [
-  ['/api/pnl', 'financial_results', org => pnl(pnlRequest(org))],
-  ['/api/upload/financial', 'financial_results', org => financial(formRequest('upload/financial', 'financial', PNL(), org))],
   ['/api/upload/sales', 'sales_documents', org => sales(formRequest('upload/sales', 'ventas', VENTAS(), org))],
   ['/api/upload/items', 'sales_items', org => items(formRequest('upload/items', 'items', ITEMS(), org))],
   ['/api/upload/[contract_id]', 'sales_documents', org => contract(

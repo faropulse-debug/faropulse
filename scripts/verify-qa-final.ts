@@ -39,7 +39,7 @@ async function run() {
   const PROD_REF = 'lahnngwyfbejgesulafr'
 
   // Get user uuid on STG
-  const stgUserRows: any = await sql(STG_REF, `SELECT id FROM auth.users WHERE email = 'owner@demo.com' LIMIT 1`)
+  const stgUserRows: { id: string }[] = await sql(STG_REF, `SELECT id FROM auth.users WHERE email = 'owner@demo.com' LIMIT 1`)
   const stgUserId = stgUserRows?.[0]?.id
 
   console.log('\n--- 1) NÚMEROS CON LOS DATOS NUEVOS ---')
