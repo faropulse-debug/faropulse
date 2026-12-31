@@ -84,12 +84,20 @@ Tano mira la pantalla antes del release.
 - Las preguntas se juntan y van con recomendación al cierre de la tanda.
 
 ## Eficiencia (Tano, 31/12/2026)
-No hay presupuesto: no se contrata ni se usa nada que cueste plata, y se cuida el cupo.
-- QUÉ REVISA CODEX: permisos, datos de clientes, dinero, números, SQL y acceso. Textos,
-  estilos, documentos y pruebas se mergean con los controles en verde, sin revisión. Un PR
-  que mezcla las dos cosas, se revisa.
-- UN SOLO TEMA ABIERTO POR VEZ. Nada nuevo hasta cerrar el anterior. Sin cupo de Codex, se
-  sigue con lo que no lo necesite del mismo orden.
+No hay presupuesto: no se contrata ni se usa nada que cueste plata. Si no hay cupo de
+Codex, se espera.
+- KANBAN: máximo un tema en construcción y uno esperando revisión. Nada nuevo entra hasta
+  que algo sale. El orden lo fija Tano.
+- QUÉ REVISA CODEX: todo lo que impacta en el cliente. Permisos, datos, dinero, números,
+  SQL, acceso, recorridos de uso, mensajes y pantallas nuevas. No revisa correcciones de
+  texto ni documentos internos: esos se mergean con los controles en verde. Un PR que
+  mezcla las dos cosas, se revisa.
+- QA DE USO, una vez por historia: Codex escribe los casos y el resultado esperado desde la
+  definición, sin mirar el código. Claude Code los corre en navegador contra STG, en
+  computadora y celular. Codex revisa los resultados y las capturas.
+- LISTO significa: hace lo que pide la definición, los números coinciden con el origen,
+  cada rol ve solo lo suyo, los errores se entienden, funciona en el celular, tiene prueba
+  automática y se puede volver atrás.
 - MIGRACIONES A STG recién cuando su PR está por mergearse: STG adelantado pone en rojo el
   control de todos los demás PRs. Hasta entonces se ensayan con BEGIN ... ROLLBACK.
 
