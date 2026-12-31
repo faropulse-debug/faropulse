@@ -3,6 +3,8 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { AuthProvider, syncActiveCookies, useAuth, type AuthContextValue } from '@/providers/AuthProvider'
 import * as supabaseLib from '@/lib/supabase'
+
+vi.mock('@/lib/navigate', () => ({ reloadAt: vi.fn() }));
 import type { Membership } from '@/types/auth'
 
 const LOC_A = 'aaaaaaaa-1111-1111-1111-111111111111'
