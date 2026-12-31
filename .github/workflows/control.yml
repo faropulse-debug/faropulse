@@ -1,0 +1,86 @@
+name: Control diario
+
+# RB-6 · Compara PROD con main: migraciones, estructura, permisos y salud de la app. Solo lee,
+# con el usuario del respaldo. Desde una rama ensayo/* mira STG.
+on:
+  schedule:
+    - cron: '15 8 * * *' # 05:15 en Argentina, después del respaldo
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: ['ensayo/control']
+
+permissions:
+  contents: read
+
+jobs:
+  control:
+    name: Control de solo lectura
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'produccion-lectura' || 'ensayo' }}
+      deployment: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - name: Armar una base con las migraciones del repo
+        id: base
+        run: |
+          rm -f supabase/seed.sql
+          npx supabase start > "$RUNNER_TEMP/supabase.log" 2>&1 || { echo "::error::No se pudo armar la base con las migraciones"; exit 1; }
+      # Una versión anterior también responde "ok": tiene que ser la de este commit.
+      - name: La app publicada es la de main
+        if: github.ref == 'refs/heads/main'
+        run: |
+          for _ in $(seq 12); do
+            curl -fsS -m 15 https://faropulse.vercel.app/api/health > "$RUNNER_TEMP/salud.json" || true
+            jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .version == $sha' "$RUNNER_TEMP/salud.json" > /dev/null 2>&1 && { echo "La app responde y es la de main"; exit 0; }
+            sleep 15
+          done
+          echo "::error::La app no responde o no es la versión de main"; exit 1
+      # Aunque falle la app se compara la base, pero las claves salen solo si lo anterior está listo.
+      - name: Traer las diferencias conocidas
+        id: conocidas
+        if: ${{ !cancelled() && steps.base.outcome == 'success' }}
+        env:
+          RESPALDO_LLAVE: ${{ secrets.RESPALDO_LLAVE }}
+        run: bash publicacion/control/privado.sh traer "conocidas-${{ github.ref == 'refs/heads/main' && 'prod' || 'stg' }}.json" "$RUNNER_TEMP/conocidas.json"
+      - name: Comparar
+        id: comparar
+        if: ${{ !cancelled() && steps.conocidas.outcome == 'success' }}
+        env:
+          SHADOW_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          CONTROL_DB_HOST: ${{ secrets.RESPALDO_DB_HOST }}
+          CONTROL_DB_USUARIO: ${{ secrets.RESPALDO_DB_USUARIO }}
+          CONTROL_DB_CLAVE: ${{ secrets.RESPALDO_DB_CLAVE }}
+          CONTROL_INFORME: ${{ runner.temp }}/informe.txt
+          CONTROL_CONOCIDAS: ${{ runner.temp }}/conocidas.json
+        run: npx tsx scripts/control-diario.ts
+      - name: Guardar el detalle en el repo privado
+        if: ${{ !cancelled() && steps.comparar.outputs.informe == 'si' }}
+        env:
+          RESPALDO_LLAVE: ${{ secrets.RESPALDO_LLAVE }}
+        run: bash publicacion/control/privado.sh guardar "$RUNNER_TEMP/informe.txt"
+
+  avisar:
+    name: Avisar si falló
+    needs: control
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CORRIDA: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue create -R "$GITHUB_REPOSITORY" --title "🚨 Falló el control de $(date -u +%F)" --assignee "$GITHUB_REPOSITORY_OWNER" \
+            --body "El control diario no terminó bien. Si comparó, el detalle está en el repo privado de respaldos, rama control/. Corrida: $CORRIDA"

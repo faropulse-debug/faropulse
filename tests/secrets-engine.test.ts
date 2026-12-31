@@ -34,6 +34,7 @@ describe('Secrets Engine (Motor Puro)', () => {
     it('los de un environment se ignoran solo en el workflow que lo declara', () => {
       const yaml = 'A: ${{ secrets.RESPALDO_DB_CLAVE }}\nB: ${{ secrets.OTRO }}'
       expect(extractReferencedSecrets(yaml, 'respaldo.yml')).toEqual(['OTRO'])
+      expect(extractReferencedSecrets(yaml, 'control.yml')).toEqual(['OTRO'])
       expect(extractReferencedSecrets(yaml, 'ci.yml')).toEqual(['OTRO', 'RESPALDO_DB_CLAVE'])
     })
 
