@@ -48,6 +48,8 @@ export interface DashboardData {
   ventasSemanales:    VentaSemanal[]
   ventasMensuales:    VentaMensual[]
   financialResults:   FinancialResult[]
+  /** No se pudo leer el P&L: que la lista venga vacía no quiere decir que falte cargarlo. */
+  financialResultsFailed: boolean
   ventasPorCanal:     VentaCanal[]
   ventasPorFamilia:   VentaFamilia[]
   ventasPorDiaSemana: VentaDiaSemana[]
@@ -170,6 +172,7 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
         ventasSemanales:    safeArr<VentaSemanal>    (results[1], 'get_ventas_semanales'),
         ventasMensuales:    safeArr<VentaMensual>    (results[2], 'get_ventas_mensuales'),
         financialResults:   safeArr<FinancialResult> (results[3], 'get_financial_results'),
+        financialResultsFailed: results[3].status === 'rejected' || Boolean(results[3].value?.error),
         ventasPorCanal:     safeArr<VentaCanal>      (results[4], 'get_ventas_por_canal'),
         ventasPorFamilia:   safeArr<VentaFamilia>    (results[5], 'get_ventas_por_familia'),
         ventasPorDiaSemana: safeArr<VentaDiaSemana>  (results[6], 'get_ventas_por_dia_semana'),
