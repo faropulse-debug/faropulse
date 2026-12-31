@@ -372,8 +372,9 @@ function LoginFormInner() {
         return
       }
       const list = memberships ?? []
-      const { getRedirectPath } = await import('@/lib/redirectAfterLogin')
-      router.push(getRedirectPath(list))
+      const { getRedirectPath, isPlatformLogin } = await import('@/lib/redirectAfterLogin')
+      // La cuenta administradora no tiene locales: solo se pregunta en ese caso.
+      router.push(list.length === 0 && await isPlatformLogin() ? '/plataforma' : getRedirectPath(list))
     } catch (err) {
       setError('Error inesperado: ' + String(err))
       setLoading(false)

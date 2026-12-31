@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import type { Role } from '@/types/auth'
 import { rolesForPath } from '@/lib/page-access'
+import { isPlatformAccount } from '@/lib/platform-admin'
 
 const PUBLIC_ROUTES      = ['/login', '/forgot-password', '/reset-password']
 const PUBLIC_API_PREFIXES = ['/api/health']
@@ -56,6 +57,16 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     return NextResponse.redirect(url)
+  }
+
+  // Solo la cuenta administradora carga la pantalla. Si no se puede comprobar, no entra.
+  // Los datos los protege la base, que además exige la doble verificación.
+  if (pathname === '/plataforma' || pathname.startsWith('/plataforma/')) {
+    const allowed = await isPlatformAccount(user.id).catch((err: unknown) => {
+      console.error('[proxy]', err instanceof Error ? err.message : err)
+      return false
+    })
+    if (!allowed) return NextResponse.redirect(new URL('/role-select', request.url))
   }
 
   if (pathname.startsWith('/dashboard/')) {
