@@ -137,3 +137,53 @@ jobs:
           npm audit fix --json > fix.json || true
           npm audit --json > after.json || true
           node scripts/check-dependency-audit.mjs before.json fix.json after.json
+
+  # El recorrido de un dueño en navegador, contra STG y sobre la app compilada. Crea su propio
+  # cliente inventado y lo borra. De a uno por vez: comparten la cuenta de prueba.
+  recorrido:
+    name: Recorrido en navegador
+    # Los PRs de Dependabot y de otros repos no reciben los secretos de STG.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: recorrido-stg
+      cancel-in-progress: false
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL_STG }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY_STG }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_STG }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Recorrido
+        env:
+          RUN_E2E_STG: 'true'
+        run: npx playwright test
+
+      - name: Guardar capturas si falla
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: recorrido
+          path: test-results/
+          retention-days: 7
