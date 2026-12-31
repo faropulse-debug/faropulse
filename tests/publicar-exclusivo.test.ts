@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 it('solo publicar.yml usa el environment y las claves de escritura', () => {
   const dir = '.github/workflows'
-  const usan = fs.readdirSync(dir).filter(f => /produccion-escritura|ESCRITURA_DB_|PUBLICAR_LLAVE/.test(fs.readFileSync(path.join(dir, f), 'utf8')))
+  const usan = fs.readdirSync(dir).filter(f => /produccion-escritura|ESCRITURA_DB_|PUBLICAR_LLAVE/i.test(fs.readFileSync(path.join(dir, f), 'utf8')))
   expect(usan).toEqual(['publicar.yml'])
 })
 
@@ -35,6 +35,17 @@ describe('avanzar.sh', () => {
     expect(segunda).not.toBe(primera)
     expect(git('rev-parse', `${segunda}^1`)).toBe(primera)
     expect(git('rev-parse', 'HEAD')).toBe(segunda)
+  })
+
+  it('la primera publicación puede ser del mismo commit con el que se creó la rama', () => {
+    avanzar(uno); const primera = produccion()
+    expect(primera).not.toBe(uno)
+    git('checkout', '-q', 'main'); avanzar(uno)
+    expect(produccion()).not.toBe(primera)
+    git('checkout', '-q', 'main'); const dos = commit('dos')
+    avanzar(dos)
+    expect(arbol(produccion())).toBe(arbol(dos))
+    expect(() => avanzar(uno)).toThrow()
   })
 
   it('no vuelve a un commit anterior', () => {

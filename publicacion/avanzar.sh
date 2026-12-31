@@ -12,15 +12,16 @@ if [ -n "${PUBLICAR_LLAVE:-}" ]; then
 fi
 git fetch -q "$DESTINO" refs/heads/produccion || { echo "::error::Falta la rama produccion"; exit 1; }
 ACTUAL=$(git rev-parse FETCH_HEAD)
-# Lo publicado antes es el segundo padre; en el commit con el que se creó la rama, él mismo.
-PUBLICADO=$(git rev-parse -q --verify "$ACTUAL^2" || echo "$ACTUAL")
-[ "$(git rev-parse "$ACTUAL^{tree}")" = "$(git rev-parse "$PUBLICADO^{tree}")" ] || PUBLICADO=$ACTUAL
+# Cada publicación anota qué commit de main salió. El commit con el que se creó la rama no lo
+# tiene: lo publicado es él mismo.
+PUBLICADO=$(git log -1 --format='%(trailers:key=Commit-publicado,valueonly)' "$ACTUAL" | tr -d '[:space:]')
+PUBLICADO=${PUBLICADO:-$ACTUAL}
 # Repetir una corrida vieja traería de vuelta código anterior.
 git merge-base --is-ancestor "$PUBLICADO" "$GITHUB_SHA" || { echo "::error::Lo publicado es más nuevo que este commit"; exit 1; }
 export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 GIT_AUTHOR_NAME=$(git log -1 --format=%an "$GITHUB_SHA"); GIT_AUTHOR_EMAIL=$(git log -1 --format=%ae "$GITHUB_SHA")
 GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME; GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
-NUEVO=$(git commit-tree "$GITHUB_SHA^{tree}" -p "$ACTUAL" -p "$GITHUB_SHA" -m "Publicar ${GITHUB_SHA:0:7}")
+NUEVO=$(git commit-tree "$GITHUB_SHA^{tree}" -p "$ACTUAL" -p "$GITHUB_SHA" -m "Publicar ${GITHUB_SHA:0:7}" -m "Commit-publicado: $GITHUB_SHA")
 # Sin --force: si alguien movió la rama mientras tanto, falla.
 git push -q "$DESTINO" "$NUEVO:refs/heads/produccion"
 git checkout -q --detach "$NUEVO"
