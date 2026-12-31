@@ -10,7 +10,7 @@ Hace falta la clave de cifrado de los respaldos (sin ella el archivo no se puede
    ```
    source imagen.sh
    docker run --rm -it -v "$PWD:/copia" -e PGHOST=<host> -e PGPORT=5432 -e PGDATABASE=postgres \
-     -e PGUSER=postgres.<proyecto> -e PGPASSWORD=<clave> -e PGSSLMODE=require -e DETALLE=default \
+     -e PGUSER=postgres.<proyecto> -e PGPASSWORD=<clave> -e PGSSLMODE=require \
      --entrypoint bash "$IMAGEN" /copia/restaurar.sh /copia
    ```
    Entra todo o no cambia nada: si falla, se puede repetir.

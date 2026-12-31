@@ -16,15 +16,16 @@ umask 077
 T=$(mktemp -d); mkdir "$T/datos"; chmod 777 "$T/datos"
 trap 'docker rm -f faro-restauracion >/dev/null 2>&1 || true; sudo rm -rf "$T"' EXIT
 paso() { echo "── $*"; }
-# Del error se muestra solo el código: el texto puede traer datos.
-falla() { echo "::error::$1"; grep -oE '(ERROR|error|FATAL): +[0-9A-Z]{5}\b' "$T/error" | sort -u | head -3; exit 1; }
+# Del error se muestra el código. El texto puede traer datos, salvo en los de la clase 42:
+# permisos y nombres que no existen.
+falla() { echo "::error::$1"; grep -oE '(ERROR|FATAL): +(42[0-9A-Z]{3}: .*|[0-9A-Z]{5}\b)' "$T/error" | sort -u | head -3; exit 1; }
 
 docker run -d --name faro-restauracion -e POSTGRES_PASSWORD=prueba -v "$T/datos:/datos" -v "$AQUI:/respaldo:ro" "$IMAGEN" >/dev/null
 en_origen() { docker exec -e PGPASSWORD="$RESPALDO_DB_CLAVE" -e PGSSLMODE=require -e PGHOST="$RESPALDO_DB_HOST" -e PGPORT=5432 -e PGUSER="$RESPALDO_DB_USUARIO" -e PGDATABASE=postgres faro-restauracion "$@"; }
 en_prueba() { docker exec -e PGPASSWORD=prueba -e PGHOST=127.0.0.1 -e PGDATABASE=postgres -e PGUSER="$1" faro-restauracion "${@:2}"; }
 
 paso "Copiar"
-en_origen psql -qX -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -f /respaldo/copiar.sql >/dev/null 2>"$T/error" || falla "No se pudo copiar la base"
+en_origen psql -qX -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f /respaldo/copiar.sql >/dev/null 2>"$T/error" || falla "No se pudo copiar la base"
 for f in copia.dump despues.sql origen.txt; do en_prueba postgres test -s "/datos/$f"; done
 
 paso "Cifrar"
@@ -40,7 +41,7 @@ chmod 644 "$T/datos"/*
 for _ in $(seq 60); do en_prueba supabase_admin psql -qXAtc 'SELECT 1' >/dev/null 2>&1 && sleep 2 && en_prueba supabase_admin psql -qXAtc 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
 en_prueba supabase_admin bash /respaldo/preparar-prueba.sh >/dev/null 2>"$T/error" || falla "No se pudo preparar la base de prueba"
 en_prueba postgres bash /respaldo/restaurar.sh /datos >/dev/null 2>"$T/error" || falla "La copia no se pudo recuperar"
-en_prueba supabase_admin psql -qX -v ON_ERROR_STOP=1 -f /respaldo/huella-prueba.sql >/dev/null 2>"$T/error" || falla "No se pudo comparar"
+en_prueba supabase_admin psql -qX -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f /respaldo/huella-prueba.sql >/dev/null 2>"$T/error" || falla "No se pudo comparar"
 if ! en_prueba postgres cmp -s /datos/origen.txt /datos/restaurada.txt; then
   echo "::error::Lo recuperado no es igual al original en:"
   en_prueba postgres diff /datos/origen.txt /datos/restaurada.txt | grep -oE '^[<>] [^|]+' | cut -c3- | sort -u

@@ -24,6 +24,6 @@ pg_restore -l copia.dump | grep -v '^;' |
   pg_restore --no-owner --use-list="$lista" -f - copia.dump
   echo "SET session_replication_role = origin;"
   cat despues.sql
-} | psql -qX --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY="${DETALLE:-sqlstate}"
+} | psql -qX --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
 rm "$lista"
 echo "Recuperado."
