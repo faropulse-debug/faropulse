@@ -14,6 +14,9 @@ export interface TeamOverview {
   pendientes: TeamInvitation[]
 }
 
+/** Una fila de team_changes(). Sin rol: sin acceso. */
+export interface TeamChange { id: number; fecha: string; persona: string; local: string; antes: Role | null; ahora: Role | null; quien: string }
+
 /** Los errores P0001 traen un texto pensado para mostrarlo; de los demás no se muestra nada interno. */
 export const teamError = (error: { code?: string; message?: string }) =>
   error.code === 'P0001' && error.message ? error.message : 'No se pudo completar. Actualizá la lista y probá de nuevo.'

@@ -32,10 +32,33 @@ export function PendingOwner({ db, row, onLink, onChanged }: { db: PlatformClien
     setSending(false)
   }
 
+  async function cancel() {
+    setSending(true)
+    setError('')
+    onLink(null)
+    let problem = 'No se pudo confirmar. Mirá la lista antes de repetir.'
+    try {
+      const { error } = await db.rpc('platform_cancel_owner_invitation', { p_invitation_id: row.invitation_id })
+      if (!error) problem = ''
+      else if (error.code === 'P0001') problem = error.message
+    } catch { /* queda el aviso */ }
+    setError(problem)
+    setSending(false)
+    onChanged()
+  }
+
   return (
     <div className="mb-3 text-sm">
       <p className="text-amber-400">{row.nombre} todavía no aceptó la invitación{expired ? ', y el enlace venció' : ''}.</p>
-      {!open ? <button type="button" onClick={() => setOpen(true)} className="min-h-11 text-gray-300 underline hover:text-white">Generar otro enlace</button> : (
+      {!open ? (
+        <>
+          <div className="flex flex-wrap gap-4">
+            <button type="button" disabled={sending} onClick={() => setOpen(true)} className="min-h-11 text-gray-300 underline hover:text-white">Generar otro enlace</button>
+            <button type="button" disabled={sending} onClick={() => void cancel()} className="min-h-11 text-gray-300 underline hover:text-white">Cancelar invitación</button>
+          </div>
+          {error && <p role="alert" className="text-red-400">{error}</p>}
+        </>
+      ) : (
         <form onSubmit={submit} className="mt-2 max-w-md">
           <label htmlFor={`correo-${row.invitation_id}`} className="mb-1.5 block text-gray-300">Correo del dueño</label>
           <input id={`correo-${row.invitation_id}`} type="email" required value={email} onChange={e => setEmail(e.target.value)} className={`${inputClass} mb-3`} />

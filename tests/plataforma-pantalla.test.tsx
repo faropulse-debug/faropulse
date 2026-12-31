@@ -17,6 +17,7 @@ let factors: Factor[], calls: string[], next: number, isAdmin: boolean | 'falla'
 /** Espera o respuesta forzada para un pedido, por su nombre. */
 let hold: Record<string, Promise<Response | void>>
 let validTokens: Set<string>
+let duenos: object[] = []
 let pendientes: object[], alta: { status: number; body: unknown }, ultimaAlta: unknown
 const TOKEN = 'a'.repeat(64)
 
@@ -57,6 +58,8 @@ async function server(input: string | URL | Request, init: RequestInit = {}): Pr
       factors = factors.map(f => f.id === id ? { ...f, status: 'verified' } : f)
       return json(200, session('aal2'))
     case 'POST /rest/v1/rpc/platform_pending_owners': return aal2() ? json(200, pendientes) : json(403, { code: '42501' })
+    case 'POST /rest/v1/rpc/platform_owners': return aal2() ? json(200, duenos) : json(403, { code: '42501' })
+    case 'POST /rest/v1/rpc/platform_remove_owner': case 'POST /rest/v1/rpc/platform_invite_owner': case 'POST /rest/v1/rpc/platform_cancel_owner_invitation':
     case 'POST /rest/v1/rpc/platform_create_client': case 'POST /rest/v1/rpc/platform_renew_owner_link':
       ultimaAlta = body
       return json(alta.status, alta.body)
@@ -93,7 +96,7 @@ const stored = () => [document.cookie, ...Object.keys(localStorage), ...Object.k
 
 beforeEach(() => {
   factors = []; calls = []; next = 1; isAdmin = true; hold = {}; validTokens = new Set()
-  pendientes = []; alta = { status: 200, body: TOKEN }; ultimaAlta = null
+  duenos = []; pendientes = []; alta = { status: 200, body: TOKEN }; ultimaAlta = null
   localStorage.clear(); sessionStorage.clear()
   vi.stubGlobal('fetch', vi.fn(server))
 })
@@ -282,5 +285,26 @@ describe('SF-1 · alta de un cliente', () => {
     await click('Generar otro enlace'); await click('Generar enlace')
     expect(box.querySelectorAll('a[href^="https://wa.me/"]')).toHaveLength(1)
     expect(link()).toContain('c'.repeat(64))
+  })
+  it('suma otro dueño en los locales elegidos y cancela una invitación', async () => {
+    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'ana@demo.test', vence: '2099-01-01T00:00:00Z' }]
+    await adentro()
+    await click('Sumar otro dueño'); await fill('#dueno-o1', 'Nora'); await fill('#dueno-correo-o1', 'nora@demo.test'); await click('Crear invitación')
+    expect(text()).toContain('Elegí al menos un local.')
+    await act(async () => box.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()); await click('Crear invitación')
+    expect(ultimaAlta).toEqual({ p_org_id: 'o1', p_locations: ['l1'], p_name: 'Nora', p_email: 'nora@demo.test' })
+    expect(link()).toContain(TOKEN)
+    await click('Cancelar invitación')
+    expect(ultimaAlta).toEqual({ p_invitation_id: 'i1' }); expect(link()).toBeUndefined()
+  })
+
+  it('quitar a un dueño pide confirmar, y muestra por qué no se puede', async () => {
+    duenos = [{ org_id: 'o1', location_id: 'l1', user_id: 'u1', nombre: 'Ana', correo: 'ana@demo.test' }]
+    alta = { status: 400, body: { code: 'P0001', message: 'Es la única persona dueña de ese local.' } }
+    await adentro(); await click('Quitar')
+    expect(ultimaAlta).toBeNull()
+    await click('Sí, quitar')
+    expect(ultimaAlta).toEqual({ p_location_id: 'l1', p_user_id: 'u1' })
+    expect(text()).toContain('Es la única persona dueña de ese local.')
   })
 })

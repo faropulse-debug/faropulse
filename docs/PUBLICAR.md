@@ -43,6 +43,8 @@ Con el plan gratis, GitHub no aplica environments ni protección de ramas en rep
 | Actions | Gratis | Incluye USD 18 por mes; después, USD 0,006 por minuto de Linux |
 
 - **Uso medido:** unos 280 minutos por día en los dos días más intensos (30 y 31/12/2026), y unos 90 por mes de respaldo y control. Lo incluido alcanza para unos 3.000 minutos. Con 20 días así de intensos serían unos USD 16 extra: cerca de **USD 20 por mes en total**, antes de impuestos.
+- **Falta sumar Vercel.** Con el plan gratis de Vercel y el repo privado, solo se despliegan los cambios del dueño de la cuenta: los de otra cuenta, como la de los agentes, no. Haría falta Vercel Pro, y ese costo se suma a los USD 20 de arriba ([documentación](https://vercel.com/docs/deployments/troubleshoot-project-collaboration), leída el 31/12/2026).
+- **Decisión del 31/12/2026:** el pase a privado y la activación de la publicación automática quedan en pausa.
 - **Sin medio de pago cargado**, al llegar al límite GitHub corta Actions: también el respaldo diario. Hay que cargarlo, con un tope.
 
 Fuentes: documentación de GitHub sobre [environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), [planes](https://docs.github.com/en/get-started/learning-about-github/githubs-plans), [precio de Pro](https://docs.github.com/en/get-started/learning-about-github/faq-about-changes-to-githubs-plans) y [cobro de Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions), leídas el 31/12/2026.

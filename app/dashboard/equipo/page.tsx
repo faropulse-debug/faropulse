@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import NextLink from 'next/link'
+import { ChangeLog } from '@/components/equipo/ChangeLog'
 import { InviteForm } from '@/components/equipo/InviteForm'
 import { PendingInvitation } from '@/components/equipo/PendingInvitation'
+import { PersonAccess } from '@/components/equipo/PersonAccess'
 import { InvitationLink, type Link } from '@/components/plataforma/InvitationLink'
 import { Loading, LoadError } from '@/components/plataforma/ui'
 import { useAuth } from '@/hooks/useAuth'
 import { ROLE_LABELS } from '@/lib/role-labels'
 import { getSupabase } from '@/lib/supabase'
-import type { Access, TeamOverview } from '@/lib/team'
+import type { Access, TeamChange, TeamOverview } from '@/lib/team'
 
 /** SF-2 · Quién entra a los locales de los que esta persona es dueña. La base decide qué ve y qué puede. */
 export default function EquipoPage() {
@@ -28,6 +30,7 @@ export default function EquipoPage() {
 
 function Team({ locationId }: { locationId: string }) {
   const [team, setTeam] = useState<TeamOverview | 'cargando' | 'error'>('cargando')
+  const [changes, setChanges] = useState<TeamChange[] | null>([])
   /** Un solo enlace en pantalla, el último. */
   const [link, setLink] = useState<Link | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -36,8 +39,11 @@ function Team({ locationId }: { locationId: string }) {
     let cancelled = false
     async function load() {
       try {
-        const { data, error } = await getSupabase().rpc('team_overview', { p_location_id: locationId })
-        if (!cancelled) setTeam(error || !data ? 'error' : data as TeamOverview)
+        const db = getSupabase(), args = { p_location_id: locationId }
+        const [people, log] = await Promise.all([db.rpc('team_overview', args), db.rpc('team_changes', args)])
+        if (cancelled) return
+        setChanges(log.error ? null : log.data as TeamChange[])
+        setTeam(people.error || !people.data ? 'error' : people.data as TeamOverview)
       } catch {
         if (!cancelled) setTeam('error')
       }
@@ -74,11 +80,17 @@ function Team({ locationId }: { locationId: string }) {
           {team.personas.map(p => (
             <li key={p.id} className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm">
               <p className="font-medium">{p.nombre} {p.nombre !== p.correo && <span className="font-normal text-gray-400 wrap-anywhere">{p.correo}</span>}</p>
-              <p className="mt-1 text-gray-300">{describe(p.accesos)}</p>
+              <ul>
+                {[...p.accesos].sort((a, b) => (names.get(a.local) ?? '').localeCompare(names.get(b.local) ?? '', 'es')).map(a => (
+                  <PersonAccess key={a.local} userId={p.id} person={p.nombre} place={names.get(a.local) ?? ''} access={a} onChanged={reload} />
+                ))}
+              </ul>
             </li>
           ))}
         </ul>
+        <p className="mt-3 text-sm text-gray-400">Para sumar o quitar a otro dueño, escribile a FaroPulse.</p>
       </section>
+      <ChangeLog changes={changes} />
     </>
   )
 }

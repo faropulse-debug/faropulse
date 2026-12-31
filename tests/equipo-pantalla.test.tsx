@@ -13,9 +13,11 @@ import EquipoPage from '@/app/dashboard/equipo/page'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const TEAM: TeamOverview = {
   cliente: 'Grupo Demo', locales: [{ id: 'l1', nombre: 'Centro' }, { id: 'l2', nombre: 'Norte' }],
-  personas: [{ id: 'u1', nombre: 'Ana', correo: 'ana@demo.test', accesos: [{ local: 'l2', rol: 'owner' }, { local: 'l1', rol: 'owner' }] }],
+  personas: [{ id: 'u1', nombre: 'Ana', correo: 'ana@demo.test', accesos: [{ local: 'l2', rol: 'owner' }, { local: 'l1', rol: 'owner' }] },
+    { id: 'u2', nombre: 'Leo', correo: 'leo@demo.test', accesos: [{ local: 'l1', rol: 'staff' }] }],
   pendientes: [{ id: 'i1', nombre: 'Eva', correo: 'eva@demo.test', vencida: true, accesos: [{ local: 'l1', rol: 'staff' }] }],
 }
+const CAMBIO = { id: 1, fecha: '2026-12-31T15:00:00Z', persona: 'Leo', local: 'Norte', antes: 'encargado', ahora: null, quien: 'Ana' }
 let root: Root, box: HTMLElement, answers: Record<string, { data: unknown; error: { code?: string; message?: string } | null }>
 const text = () => box.textContent ?? ''
 const settle = () => act(async () => { for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0)) })
@@ -30,7 +32,7 @@ const links = () => [...box.querySelectorAll<HTMLInputElement>('[aria-label="Enl
 
 beforeEach(async () => {
   auth = { locationId: 'l1', isLoading: false, retry: vi.fn() }
-  answers = { team_overview: { data: TEAM, error: null } }
+  answers = { team_overview: { data: TEAM, error: null }, team_changes: { data: [CAMBIO], error: null } }
   rpc.mockReset().mockImplementation(async (name: string) => answers[name])
   box = document.body.appendChild(document.createElement('div')); root = createRoot(box)
   await act(async () => root.render(<EquipoPage />)); await settle()
@@ -38,7 +40,7 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren() })
 
 it('muestra quién tiene acceso, con su rol en cada local, y las invitaciones pendientes', () => {
-  expect(text()).toContain('Centro: Dueño · Norte: Dueño')
+  expect([...box.querySelectorAll('li li span')].map(s => s.textContent)).toEqual(['Centro: Dueño', 'Norte: Dueño', 'Centro: Equipo'])
   expect(text()).toContain('Eva'); expect(text()).toContain('El enlace venció.')
 })
 
@@ -93,4 +95,23 @@ it('cancelar una invitación a medio escribir no deja roles elegidos', async () 
   await click('Invitar a una persona'); await set('#rol-l1', 'manager'); await click('Cancelar')
   await click('Invitar a una persona')
   expect(box.querySelector<HTMLSelectElement>('#rol-l1')!.value).toBe('')
+})
+
+it('cambia el rol o quita el acceso, y a un dueño no lo ofrece', async () => {
+  answers.team_set_role = answers.team_remove = { data: null, error: null }
+  expect([...box.querySelectorAll('button')].filter(b => b.textContent === 'Cambiar')).toHaveLength(1)
+  await click('Cambiar'); await set('[aria-label="Rol de Leo en Centro"]', 'manager'); await click('Guardar')
+  expect(rpc).toHaveBeenCalledWith('team_set_role', { p_location_id: 'l1', p_user_id: 'u2', p_role: 'manager' })
+  await click('Cambiar'); await click('Quitar acceso')
+  expect(rpc.mock.calls.map(c => c[0])).not.toContain('team_remove')
+  await click('Sí, quitar')
+  expect(rpc).toHaveBeenCalledWith('team_remove', { p_location_id: 'l1', p_user_id: 'u2' })
+})
+
+it('muestra qué cambió y quién lo hizo; si no carga, lo dice sin tapar el equipo', async () => {
+  expect(text()).toContain('Se le quitó el acceso (era Encargado)'); expect(text()).toContain('Lo hizo Ana')
+  answers.team_changes = { data: null, error: { code: 'X' } }
+  await act(async () => root.unmount()); root = createRoot(box)
+  await act(async () => root.render(<EquipoPage />)); await settle()
+  expect(text()).toContain('No se pudieron cargar los cambios.'); expect(text()).toContain('Personas con acceso')
 })
