@@ -8,7 +8,8 @@
 set -euo pipefail
 : "${DESTINO:?}" "${RESPALDO_DB_HOST:?}" "${RESPALDO_DB_USUARIO:?}" "${RESPALDO_DB_CLAVE:?}" "${RESPALDO_CIFRADO:?}" "${RESPALDO_LLAVE:?}"
 REPO_RESPALDOS=git@github.com:faropulse-debug/faropulse-respaldos.git
-IMAGEN=postgres:17
+# Fija por contenido: con ella pasan los datos sin cifrar.
+IMAGEN=postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
 AQUI=$(cd "$(dirname "$0")" && pwd)
 
 umask 077

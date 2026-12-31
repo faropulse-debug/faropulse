@@ -31,6 +31,10 @@ describe('Secrets Engine (Motor Puro)', () => {
       expect(secrets).toEqual(['MY_CUSTOM_SECRET'])
     })
 
+    it('ignora los de un environment, que el repo no ve', () => {
+      expect(extractReferencedSecrets('A: ${{ secrets.RESPALDO_DB_CLAVE }}\nB: ${{ secrets.OTRO }}')).toEqual(['OTRO'])
+    })
+
     it('retorna array vacio si no hay secrets', () => {
       const yaml = `name: CI\njobs:\n  test:\n    runs-on: ubuntu-latest\n`
       expect(extractReferencedSecrets(yaml)).toEqual([])
