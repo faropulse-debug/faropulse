@@ -1,6 +1,6 @@
 # Propuesta — aplicar SQL en PROD con un clic de aprobación
 
-**Estado: propuesta. Nada de esto está activo.** Hoy el SQL en PROD lo aplica Tano a mano.
+**Estado: propuesta. Nada de esto está activo.** Hoy rige "SQL en PROD" de AGENTS.md.
 
 ## Cómo se vería para Tano
 

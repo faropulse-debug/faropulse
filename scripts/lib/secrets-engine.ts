@@ -25,6 +25,7 @@ const ENVIRONMENT_SECRETS: Readonly<Record<string, ReadonlySet<string>>> = {
   'respaldo.yml': new Set([
     'RESPALDO_DB_HOST', 'RESPALDO_DB_USUARIO', 'RESPALDO_DB_CLAVE', 'RESPALDO_CIFRADO', 'RESPALDO_LLAVE',
   ]),
+  'control.yml': new Set(['RESPALDO_DB_HOST', 'RESPALDO_DB_USUARIO', 'RESPALDO_DB_CLAVE', 'RESPALDO_LLAVE']),
 }
 
 /**
