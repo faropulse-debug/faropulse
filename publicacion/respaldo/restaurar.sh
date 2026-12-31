@@ -12,7 +12,7 @@ cd "$1"
 lista=$(mktemp)
 pg_restore -l copia.dump | grep -v '^;' |
   grep -vE ' (SCHEMA - public|COMMENT - SCHEMA public|ACL - SCHEMA public|DEFAULT ACL .* supabase_admin) ?' |
-  grep -vP ' auth (?<!TRIGGER auth )(?<!TABLE DATA auth )(?<!SEQUENCE SET auth )' |
+  awk '!/ auth / || / (TRIGGER|TABLE DATA|SEQUENCE SET) auth /' |
   grep -v ' TABLE DATA auth schema_migrations ' > "$lista"
 
 {
