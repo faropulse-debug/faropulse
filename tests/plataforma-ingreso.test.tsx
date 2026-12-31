@@ -3,11 +3,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const { mfa, rpc, getUser, admins } = vi.hoisted(() => ({
+const { mfa, rpc, getUser, admins, onAuthStateChange, getSession, reloadAt } = vi.hoisted(() => ({
+  onAuthStateChange: vi.fn(), getSession: vi.fn(), reloadAt: vi.fn(),
   mfa: { getAuthenticatorAssuranceLevel: vi.fn(), listFactors: vi.fn(), enroll: vi.fn(), unenroll: vi.fn(), challengeAndVerify: vi.fn() },
   rpc: vi.fn(), getUser: vi.fn(), admins: vi.fn(),
 }))
-vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ auth: { mfa }, rpc }) }))
+vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ auth: { mfa, onAuthStateChange, getSession }, rpc }) }))
+vi.mock('@/lib/navigate', () => ({ reloadAt }))
 vi.mock('@/lib/session', () => ({ closeSession: vi.fn() }))
 vi.mock('@supabase/ssr', () => ({ createServerClient: () => ({ auth: { getUser } }) }))
 vi.mock('@supabase/supabase-js', () => {
@@ -50,6 +52,7 @@ const click = (label: string) => act(async () => {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } })
   rpc.mockResolvedValue({ data: [row()], error: null })
   mfa.enroll.mockResolvedValue({ data: { id: 'f-nuevo', totp: { qr_code: 'data:image/svg+xml;utf-8,<svg/>', secret: 'CLAVE' } }, error: null })
   mfa.unenroll.mockResolvedValue({ error: null })
@@ -107,6 +110,76 @@ describe('SF-6 · pantalla del administrador', () => {
   })
 })
 
+describe('SF-6 · la sesión cambia con la pantalla abierta', () => {
+  const session = (id: string, aal: string) => ({ user: { id }, access_token: `x.${btoa(JSON.stringify({ aal }))}.x` })
+  const emit = (event: string, s: unknown) => act(async () => { onAuthStateChange.mock.calls[0][0](event, s) })
+  async function inside() {
+    level('aal2')
+    await render(<PlataformaPage />)
+    await emit('SIGNED_IN', session('admin', 'aal2'))
+    expect(text()).toContain('Cliente Uno')
+  }
+
+  it('si se cierra en otra pestaña, saca los datos y sale', async () => {
+    await inside()
+    await emit('SIGNED_OUT', null)
+    expect(text()).not.toContain('Cliente Uno')
+    expect(reloadAt).toHaveBeenCalledExactlyOnceWith('/plataforma')
+  })
+
+  it('si entra otra cuenta, saca los datos y sale', async () => {
+    await inside()
+    await emit('SIGNED_IN', session('otra', 'aal1'))
+    expect(text()).not.toContain('Cliente Uno')
+    expect(reloadAt).toHaveBeenCalledOnce()
+  })
+
+  it('si la misma cuenta pierde la doble verificación, vuelve a pedir el código', async () => {
+    await inside()
+    level('aal1'); factors([{ id: 'f1' }])
+    await emit('SIGNED_IN', session('admin', 'aal1'))
+    expect(text()).not.toContain('Cliente Uno')
+    expect(text()).toContain('Ingresá tu código')
+    expect(reloadAt).not.toHaveBeenCalled()
+  })
+
+  it('un cierre que no avisó se nota al volver a la pestaña', async () => {
+    await inside()
+    getSession.mockResolvedValue({ data: { session: null }, error: null })
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(text()).not.toContain('Cliente Uno')
+    expect(reloadAt).toHaveBeenCalledOnce()
+  })
+
+  it('una respuesta que llega después del cierre no se muestra', async () => {
+    let answer = (_: unknown) => {}
+    level('aal2'); rpc.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    await render(<PlataformaPage />)
+    await emit('SIGNED_OUT', null)
+    await act(async () => answer({ data: [row()], error: null }))
+    expect(text()).not.toContain('Cliente Uno')
+  })
+
+  it('renovar la sesión o el aviso vacío del comienzo no cambian nada', async () => {
+    await inside()
+    await emit('TOKEN_REFRESHED', session('admin', 'aal2'))
+    await emit('INITIAL_SESSION', null)
+    expect(text()).toContain('Cliente Uno')
+    expect(rpc).toHaveBeenCalledOnce()
+    expect(reloadAt).not.toHaveBeenCalled()
+  })
+
+  it('si la activación se abrió en otra pestaña, muestra el QR nuevo', async () => {
+    level('aal1'); factors([])
+    await render(<PlataformaPage />)
+    mfa.challengeAndVerify.mockResolvedValue({ error: { code: 'mfa_factor_not_found' } })
+    mfa.enroll.mockResolvedValue({ data: { id: 'f-otro', totp: { qr_code: 'data:,', secret: 'CLAVE NUEVA' } }, error: null })
+    await type('123456'); await click('Activar')
+    expect(text()).toContain('CLAVE NUEVA')
+    expect(text()).toContain('ya no sirve')
+  })
+})
+
 describe('SF-6 · quién llega a la pantalla', () => {
   const visit = () => proxy(new NextRequest('http://localhost/plataforma'))
   const signedIn = () => getUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null })
@@ -138,8 +211,14 @@ describe('SF-6 · quién llega a la pantalla', () => {
     getUser.mockResolvedValue({ data: { user: null }, error: null });       expect(await ask()).toEqual([401, undefined])
   })
 
-  it('al ingresar, si no se puede saber, sigue el camino de todos', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('red')).mockResolvedValueOnce(Response.json({ plataforma: true })))
+  it('al ingresar distingue no poder saber de no ser administrador', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockRejectedValueOnce(new Error('red'))
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ plataforma: false }))
+      .mockResolvedValueOnce(Response.json({ plataforma: true })))
+    expect(await isPlatformLogin()).toBeNull()
+    expect(await isPlatformLogin()).toBeNull()
     expect(await isPlatformLogin()).toBe(false)
     expect(await isPlatformLogin()).toBe(true)
   })

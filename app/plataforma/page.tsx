@@ -1,8 +1,10 @@
 'use client'
 
+import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { getSupabase } from '@/lib/supabase'
 import { closeSession } from '@/lib/session'
+import { reloadAt } from '@/lib/navigate'
 import { ClientStatus } from '@/components/plataforma/ClientStatus'
 
 type Step =
@@ -11,6 +13,15 @@ type Step =
   | { name: 'activar'; factorId: string; qr: string; secret: string }
   | { name: 'codigo'; factorId: string }
   | { name: 'adentro' }
+
+/** El nivel que dice el token. Solo decide qué se muestra: los datos los protege la base. */
+function hasDoubleCheck(session: Session): boolean {
+  try {
+    return JSON.parse(atob(session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).aal === 'aal2'
+  } catch {
+    return false
+  }
+}
 
 /** Qué le falta a esta sesión para tener la doble verificación. */
 async function nextStep(): Promise<Step> {
@@ -39,8 +50,14 @@ export default function PlataformaPage() {
   const [attempt, setAttempt] = useState(0)
   /** Activar crea una clave: si React monta dos veces, se comparte la misma consulta. */
   const running = useRef<{ attempt: number; step: Promise<Step> } | null>(null)
+  /** La cuenta con la que se abrió la pantalla. */
+  const account = useRef<string | null>(null)
+  const [notice, setNotice] = useState('')
+  const inside = useRef(false)
+  useEffect(() => { inside.current = step.name === 'adentro' }, [step])
 
   useEffect(() => {
+    if (attempt < 0) return // se está yendo
     let cancelled = false
     if (running.current?.attempt !== attempt) running.current = { attempt, step: nextStep() }
     running.current.step
@@ -49,7 +66,38 @@ export default function PlataformaPage() {
     return () => { cancelled = true }
   }, [attempt])
 
-  const retry = useCallback(() => { setStep({ name: 'cargando' }); setAttempt(n => n + 1) }, [])
+  const restart = useCallback((why = '') => { setNotice(why); setStep({ name: 'cargando' }); setAttempt(n => n + 1) }, [])
+
+  // La sesión puede cerrarse o cambiar desde otra pestaña: lo que hay en pantalla se saca en
+  // el momento, y se vuelve a preguntar todo.
+  useEffect(() => {
+    const { auth } = getSupabase()
+    let left = false
+    function leave() {
+      if (left) return
+      left = true
+      setAttempt(-1)
+      setStep({ name: 'cargando' })
+      reloadAt('/plataforma') // proxy.ts decide a dónde va quien haya ahora
+    }
+    function follow(session: Session | null) {
+      if (left) return
+      if (!session || (account.current && account.current !== session.user.id)) { leave(); return }
+      account.current = session.user.id
+      if (inside.current && !hasDoubleCheck(session)) restart()
+    }
+    const { data: { subscription } } = auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
+      // Antes de tener sesión puede llegar un aviso vacío: no es un cierre.
+      if (session || event === 'SIGNED_OUT') follow(session)
+    })
+    // Un cierre sin conexión no avisa a las otras pestañas: se mira al volver a esta.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      auth.getSession().then(({ data, error }: { data: { session: Session | null }; error: unknown }) => { if (!error) follow(data.session) }).catch(() => {})
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { left = true; subscription.unsubscribe(); document.removeEventListener('visibilitychange', onVisible) }
+  }, [restart])
 
   return (
     <main className="min-h-[100dvh] px-4 py-8 sm:px-8" style={{ background: 'var(--color-bg-primary)' }}>
@@ -66,18 +114,26 @@ export default function PlataformaPage() {
       {step.name === 'error' && (
         <div role="alert" className="text-center">
           <p className="mb-4 text-gray-200">No se pudo cargar. Revisá tu conexión y probá de nuevo.</p>
-          <button type="button" onClick={retry} className="min-h-11 rounded-lg bg-amber-500 px-5 font-medium text-gray-950 hover:bg-amber-400">Reintentar</button>
+          <button type="button" onClick={() => restart()} className="min-h-11 rounded-lg bg-amber-500 px-5 font-medium text-gray-950 hover:bg-amber-400">Reintentar</button>
         </div>
       )}
       {(step.name === 'activar' || step.name === 'codigo') && (
-        <CodeForm key={step.factorId} step={step} onVerified={() => setStep({ name: 'adentro' })} />
+        <CodeForm key={step.factorId} step={step} notice={notice} onVerified={() => setStep({ name: 'adentro' })} onExpired={() => restart('Ese código QR ya no sirve, porque la activación se abrió de nuevo. Usá el que se muestra ahora.')} />
       )}
       {step.name === 'adentro' && <ClientStatus />}
     </main>
   )
 }
 
-function CodeForm({ step, onVerified }: { step: Extract<Step, { name: 'activar' | 'codigo' }>; onVerified: () => void }) {
+interface CodeFormProps {
+  step: Extract<Step, { name: 'activar' | 'codigo' }>
+  /** Por qué se empezó de nuevo, si pasó. */
+  notice: string
+  onVerified: () => void
+  onExpired: () => void
+}
+
+function CodeForm({ step, notice, onVerified, onExpired }: CodeFormProps) {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
@@ -89,6 +145,7 @@ function CodeForm({ step, onVerified }: { step: Extract<Step, { name: 'activar' 
     try {
       const { error } = await getSupabase().auth.mfa.challengeAndVerify({ factorId: step.factorId, code })
       if (!error) { onVerified(); return }
+      if (error.code === 'mfa_factor_not_found') { onExpired(); return }
       setError(error.code === 'mfa_verification_failed'
         ? 'El código no es correcto o ya venció. Probá con el que muestra ahora la aplicación.'
         : 'No se pudo comprobar el código. Probá de nuevo.')
@@ -102,6 +159,7 @@ function CodeForm({ step, onVerified }: { step: Extract<Step, { name: 'activar' 
   return (
     <form onSubmit={submit} className="mx-auto max-w-sm rounded-2xl border border-white/10 bg-white/[0.04] p-6 sm:p-8">
       <h2 className="mb-3 text-lg font-medium">{step.name === 'activar' ? 'Activá la doble verificación' : 'Ingresá tu código'}</h2>
+      {notice && <p role="status" className="mb-4 text-sm text-amber-400">{notice}</p>}
       {step.name === 'activar' ? (
         <>
           <p className="mb-4 text-sm text-gray-300">
