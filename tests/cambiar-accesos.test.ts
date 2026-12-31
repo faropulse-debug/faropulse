@@ -24,8 +24,8 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-9 · cambiar y 
   const rolDe = async (quien: Quien, l = centro) =>
     must(await svc.from('memberships').select('role').eq('user_id', ids[quien]).eq('location_id', l).eq('is_active', true)).map(m => m.role)[0] ?? null
   const cambios = async () => (must(await db.duena.rpc('team_changes', { p_location_id: centro })) as TeamChange[]).map(c => `${c.persona}|${c.local}|${c.antes}|${c.ahora}|${c.quien}`)
-  const aceptar = async (token: string, email: string) =>
-    (await aceptarInvitacion(new Request('http://localhost/', { method: 'POST', body: JSON.stringify({ token, correo: email, password: CLAVE }) }) as NextRequest)).status
+  const aceptar = (token: string, email: string) =>
+    aceptarInvitacion(new Request('http://localhost/', { method: 'POST', body: JSON.stringify({ token, correo: email, password: CLAVE }) }) as NextRequest)
 
   beforeAll(async () => {
     assertStagingEnvironment()
@@ -101,7 +101,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-9 · cambiar y 
     const token = must(await db.duena.rpc('team_invite', { p_name: 'Eva', p_email: correo('eva'), p_access: [{ local: centro, rol: 'staff' }] })) as string
     must(await svc.from('memberships').update({ is_active: true }).eq('user_id', ids.eva).eq('location_id', centro))
     must(await db.duena.rpc('team_remove', { p_location_id: centro, p_user_id: ids.eva }))
-    expect(await aceptar(token, correo('eva'))).toBe(410)
+    expect(await aceptar(token, correo('eva'))).toMatchObject({ status: 410 })
     expect(await rolDe('eva')).toBeNull()
   }, 30_000)
 
@@ -120,7 +120,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-9 · cambiar y 
     expect((await invitar(correo('eva'))).error?.message).toContain('ya tiene acceso a: Norte')
     const token = must(await invitar(correo('nora'))) as string
     expect((await invitar(correo('nora'))).error?.message).toBe('Esa persona ya tiene una invitación pendiente.')
-    expect(await aceptar(token, correo('nora'))).toBe(200)
+    expect(await aceptar(token, correo('nora'))).toMatchObject({ status: 200 })
     const duenos = must(await db.admin.rpc('platform_owners')) as { location_id: string; correo: string }[]
     expect(duenos.filter(d => d.location_id === norte).map(d => d.correo).sort()).toEqual([correo('duena'), correo('nora')].sort())
     expect((await cambios())[0]).toBe('Nora|Norte|null|owner|FaroPulse')
