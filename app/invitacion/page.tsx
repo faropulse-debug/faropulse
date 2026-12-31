@@ -44,7 +44,6 @@ function Done({ children }: { children: string }) {
     <div className="text-center">
       <p role="status" className="mb-6 text-gray-200">{children}</p>
       {/* Recarga entera: el ingreso empieza sin nada de esta página. */}
-      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a href="/login" className="inline-flex min-h-11 items-center rounded-lg bg-amber-500 px-5 font-medium text-gray-950 hover:bg-amber-400">Ingresar</a>
     </div>
   )
