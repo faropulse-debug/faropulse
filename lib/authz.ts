@@ -17,5 +17,8 @@ import type { Role } from '@/types/auth'
  */
 export const WRITE_ROLES: readonly Role[] = ['owner', 'super_admin']
 
+/** Quién maneja el equipo de un local. La base lo vuelve a comprobar con is_location_owner(). */
+export const TEAM_MANAGE_ROLES: readonly Role[] = ['owner']
+
 /** Quién ve el P&L en pantalla. La base lo vuelve a comprobar con user_can_read_financials(). */
 export const PNL_VIEW_ROLES: readonly Role[] = ['owner', 'manager', 'super_admin']

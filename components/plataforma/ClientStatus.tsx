@@ -1,6 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { InvitationLink, type Link } from '@/components/plataforma/InvitationLink'
+import { NewClient } from '@/components/plataforma/NewClient'
+import { PendingOwner, type PendingOwnerRow } from '@/components/plataforma/PendingOwner'
 import { Loading, LoadError } from '@/components/plataforma/ui'
 import type { PlatformClient } from '@/lib/platform-client'
 
@@ -25,14 +28,20 @@ const day = (value: string | null) => value
 /** Estado de cada cliente, sin sus números. La base lo entrega solo con la doble verificación. */
 export function ClientStatus({ db }: { db: PlatformClient }) {
   const [rows, setRows] = useState<ClientRow[] | 'cargando' | 'error'>('cargando')
+  const [pending, setPending] = useState<PendingOwnerRow[]>([])
+  /** Un solo enlace en pantalla, el último: al generar otro, el anterior pudo dejar de servir. */
+  const [link, setLink] = useState<Link | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     async function load() {
       try {
-        const { data, error } = await db.rpc('platform_client_status')
-        if (!cancelled) setRows(error || !data ? 'error' : data as ClientRow[])
+        const [status, owners] = await Promise.all([db.rpc('platform_client_status'), db.rpc('platform_pending_owners')])
+        if (cancelled) return
+        if (status.error || owners.error || !status.data) { setRows('error'); return }
+        setPending(owners.data as PendingOwnerRow[])
+        setRows(status.data as ClientRow[])
       } catch {
         if (!cancelled) setRows('error')
       }
@@ -41,6 +50,7 @@ export function ClientStatus({ db }: { db: PlatformClient }) {
     return () => { cancelled = true }
   }, [attempt, db])
 
+  const reload = () => setAttempt(n => n + 1)
   if (rows === 'cargando') return <Loading>Cargando clientes...</Loading>
   if (rows === 'error') {
     return <LoadError onRetry={() => { setRows('cargando'); setAttempt(n => n + 1) }}>No se pudo cargar el estado de los clientes.</LoadError>
@@ -52,11 +62,14 @@ export function ClientStatus({ db }: { db: PlatformClient }) {
   return (
     <section className="mx-auto max-w-5xl" aria-labelledby="clientes">
       <h2 id="clientes" className="mb-4 text-lg font-medium">Clientes</h2>
+      {link && <div className="mb-4"><InvitationLink key={link.token} {...link} /></div>}
+      <NewClient db={db} onLink={setLink} onChanged={reload} />
       {clients.length === 0 && <p className="text-gray-400">Todavía no hay clientes.</p>}
       <ul className="space-y-4">
         {clients.map(client => (
           <li key={client[0].org_id} className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
             <h3 className="mb-3 font-medium">{client[0].cliente}</h3>
+            {pending.filter(p => p.org_id === client[0].org_id).map(p => <PendingOwner key={p.invitation_id + p.vence} db={db} row={p} onLink={setLink} onChanged={reload} />)}
             {client[0].location_id === null ? <p className="text-sm text-gray-400">Sin locales.</p> : (
               <ul className="space-y-4">
                 {client.map(row => (

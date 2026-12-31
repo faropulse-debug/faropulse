@@ -40,3 +40,8 @@ describe('page-access consistency', () => {
     }
   })
 })
+
+it('el equipo lo maneja solo el dueño', () => {
+  expect(ALL_DASHBOARD_ROLES.filter(role => canAccessModule(role, 'team'))).toEqual(['owner'])
+  expect(rolesForPath('/dashboard/equipo')).toEqual(['owner'])
+})

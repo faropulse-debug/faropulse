@@ -1,25 +1,16 @@
 // @vitest-environment node
 // Administrador de plataforma contra STG (SF-6), con doble verificación real. Crea su
 // propia cuenta, y al terminar la borra junto con las sesiones de soporte que abrió.
-import { createHmac, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { assertStagingEnvironment } from '../scripts/assert-stg'
+import { totp } from './helpers/totp'
 
 const DEMO_ORG = 'aaaaaaaa-0000-0000-0000-000000000001'
 const DEMO = 'bbbbbbbb-0000-0000-0000-000000000001'
 const REASON = 'Prueba automática de soporte'
-
-function totp(secret: string): string {
-  const bits = [...secret.replace(/=+$/, '')]
-    .map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
-  const key = Buffer.from(bits.match(/.{8}/g)!.map(b => parseInt(b, 2)))
-  const counter = Buffer.alloc(8)
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)))
-  const hash = createHmac('sha1', key).update(counter).digest()
-  return String((hash.readUInt32BE(hash[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
-}
 
 const TENANT_B_ORG = '34c8a1d0-dd1a-4b41-bd87-00265a74b0a3'
 
@@ -95,9 +86,15 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-6 · administra
     const verified = await admin.auth.mfa.challengeAndVerify({ factorId: factor.id, code: totp(factor.totp.secret) })
     if (verified.error) throw verified.error
 
+    // Otras pruebas crean y borran locales a la vez: se piden los que estaban antes y después.
+    const locales = async () => (await svc.from('locations').select('id')).data!.map(l => l.id as string)
+    const antes = await locales()
     const { data } = await admin.rpc('platform_client_status')
-    const { count } = await svc.from('locations').select('id', { count: 'exact', head: true })
-    expect(data.filter((r: { location_id: string | null }) => r.location_id)).toHaveLength(count!)
+    const despues = await locales()
+    const vistos = data.map((r: { location_id: string | null }) => r.location_id).filter(Boolean)
+    expect(new Set(vistos).size).toBe(vistos.length)
+    expect(vistos).toEqual(expect.arrayContaining(antes.filter(id => despues.includes(id))))
+    expect(vistos).toEqual(expect.arrayContaining([DEMO, tenantB.location]))
     expect(Object.keys(data[0]).sort()).toEqual([
       'alta', 'cliente', 'configurado', 'errores_sesion_7d', 'local', 'location_id', 'org_id', 'plan',
       'sin_acceso_7d', 'ultima_carga', 'ultimo_uso', 'usuarios_activos',
