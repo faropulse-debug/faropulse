@@ -6,8 +6,8 @@ import type { Role } from '@/types/auth'
 import { rolesForPath } from '@/lib/page-access'
 
 // /plataforma tiene su propio ingreso y no usa la sesión del navegador (lib/platform-client.ts).
-const PUBLIC_ROUTES      = ['/login', '/forgot-password', '/reset-password', '/plataforma']
-const PUBLIC_API_PREFIXES = ['/api/health']
+const PUBLIC_ROUTES      = ['/login', '/forgot-password', '/reset-password', '/plataforma', '/invitacion']
+const PUBLIC_API_PREFIXES = ['/api/health', '/api/invitacion']
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 export async function proxy(request: NextRequest) {

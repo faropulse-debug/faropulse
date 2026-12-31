@@ -17,6 +17,8 @@ let factors: Factor[], calls: string[], next: number, isAdmin: boolean | 'falla'
 /** Espera o respuesta forzada para un pedido, por su nombre. */
 let hold: Record<string, Promise<Response | void>>
 let validTokens: Set<string>
+let pendientes: object[], alta: { status: number; body: unknown }, ultimaAlta: unknown
+const TOKEN = 'a'.repeat(64)
 
 const session = (aal: string) => {
   const exp = Math.floor(Date.now() / 1000) + 3600
@@ -54,6 +56,10 @@ async function server(input: string | URL | Request, init: RequestInit = {}): Pr
       if (body.code !== (factors.find(f => f.id === id)?.friendly_name === 'Dispositivo de respaldo' ? '123457' : GOOD)) return json(422, { code: 'mfa_verification_failed', msg: 'x' })
       factors = factors.map(f => f.id === id ? { ...f, status: 'verified' } : f)
       return json(200, session('aal2'))
+    case 'POST /rest/v1/rpc/platform_pending_owners': return aal2() ? json(200, pendientes) : json(403, { code: '42501' })
+    case 'POST /rest/v1/rpc/platform_create_client': case 'POST /rest/v1/rpc/platform_renew_owner_link':
+      ultimaAlta = body
+      return json(alta.status, alta.body)
     case 'POST /rest/v1/rpc/platform_client_status': return aal2() && validTokens.has(token) ? json(200, [ROW]) : json(403, { code: '42501' })
   }
   throw new Error('pedido inesperado: ' + name)
@@ -87,6 +93,7 @@ const stored = () => [document.cookie, ...Object.keys(localStorage), ...Object.k
 
 beforeEach(() => {
   factors = []; calls = []; next = 1; isAdmin = true; hold = {}; validTokens = new Set()
+  pendientes = []; alta = { status: 200, body: TOKEN }; ultimaAlta = null
   localStorage.clear(); sessionStorage.clear()
   vi.stubGlobal('fetch', vi.fn(server))
 })
@@ -229,5 +236,42 @@ describe('SF-6 · si se pierde el celular', () => {
     expect(factors.map(f => f.id)).toEqual(['f91'])
     expect(text()).toContain('Ingresá tu código')
     expect(text()).not.toContain('Cliente Uno')
+  })
+})
+
+describe('SF-1 · alta de un cliente', () => {
+  const link = () => box.querySelector<HTMLInputElement>('[aria-label="Enlace de invitación"]')?.value
+  async function adentro() { factors = [device('f9', 'Celular')]; await open(); await signIn(); await enter(GOOD) }
+  async function completar() {
+    await click('Nuevo cliente')
+    await fill('#cliente', 'Grupo Demo'); await fill('[aria-label="Local 1"]', 'Centro')
+    await click('+ Agregar local'); await fill('[aria-label="Local 2"]', 'Norte')
+    await fill('#duenio', 'Ana'); await fill('#correo-duenio', 'ana@demo.test')
+    await click('Crear cliente')
+  }
+
+  it('manda todo junto y muestra el enlace para WhatsApp', async () => {
+    await adentro(); await completar()
+    expect(ultimaAlta).toEqual({ p_client: 'Grupo Demo', p_locations: ['Centro', 'Norte'], p_owner_name: 'Ana', p_owner_email: 'ana@demo.test' })
+    expect(link()).toBe(`${window.location.origin}/invitacion#${TOKEN}`)
+    const wa = box.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!
+    expect(decodeURIComponent(wa.href)).toContain(`/invitacion#${TOKEN}`)
+  })
+
+  it('si la base lo rechaza, dice por qué y no pierde lo escrito', async () => {
+    alta = { status: 400, body: { code: 'P0001', message: 'Ya existe un cliente con ese nombre.' } }
+    await adentro(); await completar()
+    expect(text()).toContain('Ya existe un cliente con ese nombre.')
+    expect(box.querySelector<HTMLInputElement>('#cliente')!.value).toBe('Grupo Demo')
+    expect(link()).toBeUndefined()
+  })
+
+  it('un dueño que no aceptó se ve, y se le genera otro enlace con el correo corregido', async () => {
+    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'mal@demo.test', vence: '2020-01-01T00:00:00Z' }]
+    await adentro()
+    expect(text()).toContain('Ana todavía no aceptó la invitación, y el enlace venció.')
+    await click('Generar otro enlace'); await fill('#correo-i1', 'ana@demo.test'); await click('Generar enlace')
+    expect(ultimaAlta).toEqual({ p_invitation_id: 'i1', p_email: 'ana@demo.test' })
+    expect(link()).toContain(TOKEN)
   })
 })

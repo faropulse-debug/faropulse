@@ -1,0 +1,49 @@
+'use client'
+
+import { useState, type FormEvent } from 'react'
+import { InvitationLink } from '@/components/plataforma/InvitationLink'
+import { inputClass, PrimaryButton } from '@/components/plataforma/ui'
+import type { PlatformClient } from '@/lib/platform-client'
+
+/** Una fila de platform_pending_owners(). */
+export interface PendingOwnerRow { invitation_id: string; org_id: string; nombre: string; correo: string; vence: string }
+
+/** El dueño todavía no aceptó: se puede generar otro enlace, con el correo corregido si estaba mal. */
+export function PendingOwner({ db, row }: { db: PlatformClient; row: PendingOwnerRow }) {
+  const [email, setEmail] = useState(row.correo)
+  const [open, setOpen] = useState(false)
+  const [token, setToken] = useState('')
+  const [error, setError] = useState('')
+  const [sending, setSending] = useState(false)
+  const [expired] = useState(() => new Date(row.vence).getTime() <= Date.now())
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setSending(true)
+    setError('')
+    let problem = 'No se pudo generar el enlace. Probá de nuevo.'
+    try {
+      const { data, error } = await db.rpc('platform_renew_owner_link', { p_invitation_id: row.invitation_id, p_email: email })
+      if (!error) { setToken(data as string); setOpen(false); problem = '' }
+      else if (error.code === 'P0001') problem = error.message
+    } catch { /* queda el aviso */ }
+    setError(problem)
+    setSending(false)
+  }
+
+  if (token) return <InvitationLink token={token} name={row.nombre} />
+  return (
+    <div className="mb-3 text-sm">
+      <p className="text-amber-400">{row.nombre} todavía no aceptó la invitación{expired ? ', y el enlace venció' : ''}.</p>
+      {!open ? <button type="button" onClick={() => setOpen(true)} className="min-h-11 text-gray-300 underline hover:text-white">Generar otro enlace</button> : (
+        <form onSubmit={submit} className="mt-2 max-w-md">
+          <label htmlFor={`correo-${row.invitation_id}`} className="mb-1.5 block text-gray-300">Correo del dueño</label>
+          <input id={`correo-${row.invitation_id}`} type="email" required value={email} onChange={e => setEmail(e.target.value)} className={`${inputClass} mb-3`} />
+          {error && <p role="alert" className="mb-3 text-red-400">{error}</p>}
+          <PrimaryButton type="submit" disabled={sending}>{sending ? 'Generando...' : 'Generar enlace'}</PrimaryButton>
+          <p className="mt-2 text-gray-400">El enlace anterior deja de servir.</p>
+        </form>
+      )}
+    </div>
+  )
+}
