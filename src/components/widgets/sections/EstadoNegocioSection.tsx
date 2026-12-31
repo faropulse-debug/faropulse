@@ -19,6 +19,7 @@ import { getSupabase } from '@/lib/supabase'
 import { logger } from '@/lib/logger'
 import { ChartWrapper } from '@/src/components/charts/ChartWrapper'
 import { SectionLabel } from '@/components/dashboard/SectionLabel'
+import { ResultadoPnL } from './ResultadoPnL'
 import {
   type CanalRow,
   computeCanalRows,
@@ -195,7 +196,7 @@ function periodMonthName(period: PeriodData): string {
   return MONTHS_FULL[month - 1]
 }
 
-function buildPlainConclusion(
+export function buildPlainConclusion(
   current: PeriodData,
   previous: PeriodData,
   ticketCurrent: number | null,
@@ -209,8 +210,8 @@ function buildPlainConclusion(
   const percentage = magnitude.toFixed(1).replace('.', ',')
   const ticketDelta = ticketCurrent - ticketPrevious
   const ticketText = Math.abs(ticketDelta) < 1
-    ? 'cada pedido deja prácticamente lo mismo.'
-    : `cada pedido deja ${fmtPeso(Math.round(Math.abs(ticketDelta)))} ${ticketDelta >= 0 ? 'más' : 'menos'}.`
+    ? 'cada pedido factura prácticamente lo mismo.'
+    : `cada pedido factura ${fmtPeso(Math.round(Math.abs(ticketDelta)))} ${ticketDelta >= 0 ? 'más' : 'menos'}.`
   const comparisonMonth = periodMonthName(previous)
 
   if (magnitude <= 7) {
@@ -1007,9 +1008,9 @@ export function EstadoNegocioSection({ locationId }: Props) {
   const ticketDriver = useMemo(() => {
     if (ticket == null || prevTick == null) return null
     const delta = ticket - prevTick
-    if (Math.abs(delta) < 1) return { text: 'Cada pedido dejó prácticamente lo mismo', color: AMBER }
+    if (Math.abs(delta) < 1) return { text: 'Cada pedido facturó prácticamente lo mismo', color: AMBER }
     return {
-      text: `Cada pedido dejó ${fmtPeso(Math.round(Math.abs(delta)))} ${delta > 0 ? 'más' : 'menos'}`,
+      text: `Cada pedido facturó ${fmtPeso(Math.round(Math.abs(delta)))} ${delta > 0 ? 'más' : 'menos'}`,
       color: delta > 0 ? GREEN : RED,
     }
   }, [ticket, prevTick])
@@ -1159,6 +1160,8 @@ export function EstadoNegocioSection({ locationId }: Props) {
           <MonthSelector months={months} value={currentMonth} onChange={setSelectedMonth} />
         </div>
       )}
+
+      <ResultadoPnL />
 
       {executiveError && !showSkeleton && (
         <div role="alert" style={{

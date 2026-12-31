@@ -11,6 +11,7 @@ import { DashboardHeader }               from '@/components/dashboard/DashboardH
 import { WidgetError }                   from '@/src/components/widgets'
 import { CUCINAGO_INTEGRATION_ENABLED }  from '@/lib/feature-flags'
 import { WRITE_ROLES }                   from '@/lib/authz'
+import { PNL_VIEW_ROLES } from '@/lib/authz'
 import { trackUsage } from '@/lib/usage'
 import {
   getEnabledWidgets,
@@ -27,10 +28,10 @@ type ModuloKey = 'negocio' | 'operaciones'
 // allowedRoles list here stays a subset of PAGE_ACCESS['/dashboard/owner/v2']
 // (lib/page-access.ts) — otherwise a role could be shown a tab for a page it
 // gets redirected away from.
-export const TABS: { key: TabKey; label: string; categories: WidgetCategory[]; allowedRoles: Role[]; modulos: ModuloKey[] }[] = [
+export const TABS: { key: TabKey; label: string; categories: WidgetCategory[]; allowedRoles: readonly Role[]; modulos: ModuloKey[] }[] = [
   { key: 'resumen',    label: 'Resumen',    categories: ['kpi', 'alert'], allowedRoles: ['owner', 'manager', 'super_admin'], modulos: ['negocio'] },
   { key: 'operacion',  label: 'Operación',  categories: ['diagnostic'],   allowedRoles: ['owner', 'manager', 'encargado', 'super_admin', 'staff'], modulos: ['operaciones'] },
-  { key: 'pnl',        label: 'P&L',        categories: ['financial'],    allowedRoles: ['owner', 'manager', 'super_admin'], modulos: ['negocio'] },
+  { key: 'pnl',        label: 'P&L',        categories: ['financial'],    allowedRoles: PNL_VIEW_ROLES, modulos: ['negocio'] },
   { key: 'inversion',  label: 'Inversión',  categories: ['investment'],   allowedRoles: ['owner', 'manager', 'super_admin'], modulos: ['negocio'] },
   { key: 'descuentos', label: 'Descuentos', categories: ['descuento'],    allowedRoles: ['owner', 'manager', 'encargado', 'super_admin', 'staff'], modulos: ['operaciones'] },
 ]
