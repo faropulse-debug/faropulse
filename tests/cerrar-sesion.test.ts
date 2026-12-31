@@ -1,7 +1,7 @@
 // Cerrar sesión, con el cliente real de Supabase y su guardado real en cookies.
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CLOSED_SESSION_COOKIE, withoutClosedSession } from '@/lib/closed-session'
+import { CLOSED_SESSION_COOKIE, isClosedSession, rememberClosed, withoutClosedSession } from '@/lib/closed-session'
 
 vi.mock('@/lib/env', () => ({ env: { supabaseUrl: 'https://prueba.supabase.co', supabaseAnonKey: 'anon' } }));
 // Cada pestaña tiene su propio cliente: la librería guarda uno solo por proceso.
@@ -117,7 +117,7 @@ describe('una renovación que ya estaba en camino no la trae de vuelta', () => {
       const renewal = deferred()
       fetchMock.mockImplementation(url => url.includes('/token') ? renewal.response : answer())
       const pending = other.auth.refreshSession()
-      await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/token'))).toBe(true))
+      await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('grant_type=refresh_token'))).toBe(true))
 
       vi.useFakeTimers()
       const done = tab.closeSession()
@@ -143,6 +143,35 @@ describe('una renovación que ya estaba en camino no la trae de vuelta', () => {
     expect((await tab.auth.getSession()).data.session).toBeNull()
     await expectClosed()
   })
+})
+
+it('una renovación de la primera sesión no vuelve después de cerrar también la segunda', async () => {
+  const tab = await openTab()
+  await enter(tab)
+  const other = await openTab()
+  const renewal = deferred()
+  const offline: Answer = url => url.includes('grant_type=refresh_token') ? renewal.response : Promise.reject(new TypeError('Failed to fetch'))
+  fetchMock.mockImplementation(offline)
+  const pending = other.auth.refreshSession()
+  await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('grant_type=refresh_token'))).toBe(true))
+  await tab.closeSession()
+  await enter(tab, 3600, 's2')
+  fetchMock.mockImplementation(offline)
+  await tab.closeSession()
+  renewal.answer(json(200, sessionFor(3600)))
+  await pending
+  expect((await other.auth.getSession()).data.session).toBeNull()
+  expect((await tab.auth.getSession()).data.session).toBeNull()
+  await expectClosed()
+})
+
+it('recuerda las últimas 20 sesiones cerradas, sin repetir', () => {
+  let value = ''
+  for (let i = 0; i < 25; i++) value = rememberClosed([{ name: CLOSED_SESSION_COOKIE, value }], `s${i}`)
+  value = rememberClosed([{ name: CLOSED_SESSION_COOKIE, value }], 's24')
+  const cookies = [{ name: CLOSED_SESSION_COOKIE, value }]
+  expect(value.split('.')).toHaveLength(20)
+  expect(['s5', 's24', 's4', 's25'].map(id => isClosedSession(cookies, sessionFor(1, id).access_token))).toEqual([true, true, false, false])
 })
 
 it('después de cerrar se puede volver a entrar', async () => {
@@ -171,7 +200,7 @@ describe('el servidor tampoco acepta una sesión cerrada', () => {
     return { page: page.headers.get('location'), api: api instanceof Response ? api.status : api.userId }
   }
   it('la cerrada va a /login y la API responde 401', async () => {
-    expect(await visit(`${cookiesOf('s1')}; ${CLOSED_SESSION_COOKIE}=s1`)).toEqual({ page: 'https://faro.test/login', api: 401 })
+    expect(await visit(`${cookiesOf('s1')}; ${CLOSED_SESSION_COOKIE}=s1.s2`)).toEqual({ page: 'https://faro.test/login', api: 401 })
   })
   it('una nueva entra, aunque haya otra cerrada', async () => {
     expect(await visit(`${cookiesOf('s2')}; ${CLOSED_SESSION_COOKIE}=s1`)).toEqual({ page: null, api: 'u1' })

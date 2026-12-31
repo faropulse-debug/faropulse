@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { closeSession } from '@/lib/session'
+import { isClosedSession, readCookies } from '@/lib/closed-session'
 import { usePathname } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase'
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
@@ -307,7 +308,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return
         logger.debug('[AuthProvider]', event, session ? 'session OK' : 'session null')
 
-        if (event === 'SIGNED_OUT') {
+        // Otra pestaña puede avisar que renovó una sesión que ya se cerró: sigue cerrada.
+        if (event === 'SIGNED_OUT' || (session && isClosedSession(readCookies(), session.access_token))) {
           settledId = ++lastCallId // drops any answer still in flight
           stopWaiting()
           userRef.current = null

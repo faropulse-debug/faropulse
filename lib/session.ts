@@ -1,5 +1,5 @@
-import { getSupabase, readCookies } from '@/lib/supabase'
-import { CLOSED_SESSION_COOKIE, storedSessions } from '@/lib/closed-session'
+import { getSupabase } from '@/lib/supabase'
+import { CLOSED_SESSION_COOKIE, readCookies, rememberClosed, storedSessions } from '@/lib/closed-session'
 import { logger } from '@/lib/logger'
 
 const SIGN_OUT_TIMEOUT_MS = 5_000
@@ -7,10 +7,10 @@ const ONE_YEAR_S = 31_536_000
 
 /** Borra la sesión de este navegador y recuerda que se cerró (ver lib/closed-session.ts). */
 function forget(sessions: ReturnType<typeof storedSessions>) {
-  const id = sessions.find(s => s.id)?.id
-  if (id) {
+  for (const { id } of sessions) {
+    if (!id) continue
     const secure = window.location.protocol === 'https:' ? '; secure' : ''
-    document.cookie = `${CLOSED_SESSION_COOKIE}=${id}; path=/; max-age=${ONE_YEAR_S}; samesite=lax${secure}`
+    document.cookie = `${CLOSED_SESSION_COOKIE}=${rememberClosed(readCookies(), id)}; path=/; max-age=${ONE_YEAR_S}; samesite=lax${secure}`
   }
   for (const { name } of readCookies()) {
     if (sessions.some(s => name.startsWith(s.key))) document.cookie = `${name}=; path=/; max-age=0`

@@ -1,3 +1,5 @@
+import { parseCookieHeader } from '@supabase/ssr'
+
 /**
  * Una sesión cerrada en este navegador no vuelve, aunque una respuesta que estaba en camino
  * (de otra pestaña o del servidor) la escriba de nuevo en las cookies. Su id no cambia al
@@ -6,10 +8,16 @@
 interface Cookie { name: string; value: string }
 
 export const CLOSED_SESSION_COOKIE = 'faro_sesion_cerrada'
+/** Cuántas se recuerdan: una respuesta en camino no sobrevive a tantos ingresos y cierres. */
+const REMEMBERED = 20
 /** Donde @supabase/ssr guarda la sesión: entera, o partida en .0, .1… */
 const SESSION_COOKIE = /^(sb-.+-auth-token)(?:\.(\d+))?$/
 
 const decode = (base64url: string) => atob(base64url.replace(/-/g, '+').replace(/_/g, '/'))
+
+/** Las cookies del navegador. */
+export const readCookies = (): Cookie[] =>
+  parseCookieHeader(document.cookie).map(({ name, value }) => ({ name, value: value ?? '' }))
 
 /** El id de la sesión de un token de acceso, o null si no se puede leer. */
 export function sessionIdOf(accessToken: string | undefined): string | null {
@@ -38,10 +46,22 @@ export function storedSessions(cookies: readonly Cookie[]): { key: string; id: s
   })
 }
 
-/** Las cookies sin la sesión que ya se cerró. */
+const closedIds = (cookies: readonly Cookie[]) =>
+  cookies.find(c => c.name === CLOSED_SESSION_COOKIE)?.value.split('.').filter(Boolean) ?? []
+
+/** El valor de la cookie con una sesión cerrada más, sin olvidar las anteriores. */
+export const rememberClosed = (cookies: readonly Cookie[], id: string) =>
+  [...closedIds(cookies).filter(other => other !== id), id].slice(-REMEMBERED).join('.')
+
+export function isClosedSession(cookies: readonly Cookie[], accessToken: string): boolean {
+  const id = sessionIdOf(accessToken)
+  return id !== null && closedIds(cookies).includes(id)
+}
+
+/** Las cookies sin una sesión que ya se cerró. */
 export function withoutClosedSession<T extends Cookie>(cookies: T[]): T[] {
-  const closed = cookies.find(c => c.name === CLOSED_SESSION_COOKIE)?.value
-  if (!closed) return cookies
-  const gone = storedSessions(cookies).filter(s => s.id === closed).map(s => s.key)
+  const closed = closedIds(cookies)
+  if (closed.length === 0) return cookies
+  const gone = storedSessions(cookies).filter(s => s.id && closed.includes(s.id)).map(s => s.key)
   return gone.length === 0 ? cookies : cookies.filter(c => !gone.includes(c.name.match(SESSION_COOKIE)?.[1] ?? ''))
 }

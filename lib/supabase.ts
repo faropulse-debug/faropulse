@@ -1,12 +1,9 @@
-import { createBrowserClient, parseCookieHeader, serializeCookieHeader, type CookieOptions } from '@supabase/ssr'
+import { createBrowserClient, serializeCookieHeader, type CookieOptions } from '@supabase/ssr'
 import { processLock } from '@supabase/auth-js'
 import { env } from '@/lib/env'
-import { withoutClosedSession } from '@/lib/closed-session'
+import { readCookies, withoutClosedSession } from '@/lib/closed-session'
 
 let _client: ReturnType<typeof createBrowserClient> | null = null
-
-export const readCookies = () =>
-  parseCookieHeader(document.cookie).map(({ name, value }) => ({ name, value: value ?? '' }))
 
 /** Las cookies sin la sesión cerrada; si algo la volvió a escribir, la borra. */
 function openCookies() {
