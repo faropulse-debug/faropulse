@@ -48,7 +48,8 @@ en_prueba postgres bash /respaldo/restaurar.sh /datos >/dev/null 2>"$T/error" ||
 en_prueba supabase_admin psql -qX -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f /respaldo/huella-prueba.sql >/dev/null 2>"$T/error" || falla "No se pudo comparar"
 if ! en_prueba postgres cmp -s /datos/origen.txt /datos/restaurada.txt; then
   echo "::error::Lo recuperado no es igual al original en:"
-  en_prueba postgres diff /datos/origen.txt /datos/restaurada.txt | grep -oE '^[<>] [^|]+' | cut -c3- | sort -u
+  # Solo el nombre de la tabla o de la parte: ni cantidades ni huellas.
+  { sudo diff "$T/datos/origen.txt" "$T/datos/restaurada.txt" || true; } | sed -nE 's/^[<>] ([^|]+)\|.*/\1/p' | sort -u
   exit 1
 fi
 echo "Lo recuperado es igual al original: datos, estructura y permisos."
