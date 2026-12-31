@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import { closeSession } from '@/lib/session'
 import { getSupabase } from '@/lib/supabase'
 import type { AuthChangeEvent } from '@supabase/supabase-js'
 
@@ -43,7 +44,7 @@ export default function ResetPasswordPage() {
       setError(error.message)
       setLoading(false)
     } else {
-      await getSupabase().auth.signOut()
+      await closeSession()
       router.push('/login?reset=success')
     }
   }

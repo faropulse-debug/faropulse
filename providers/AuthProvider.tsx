@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
+import { closeSession } from '@/lib/session'
 import { getSupabase } from '@/lib/supabase'
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { logger } from '@/lib/logger'
@@ -362,7 +363,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     clearActiveCookies()
     try {
-      await getSupabase().auth.signOut()
+      await closeSession()
     } finally {
       userRef.current = null
       setUser(null)

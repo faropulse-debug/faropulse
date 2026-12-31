@@ -158,7 +158,7 @@ describe('/role-select: estados de sesión', () => {
     await send('INITIAL_SESSION', SESSION)
     signOut.mockResolvedValue({ error: { message: 'red' } })
     await click('Salir')
-    expect(signOut).toHaveBeenCalledOnce()
+    expect(signOut.mock.calls).toEqual([[], [{ scope: 'local' }]])
     expect(push).toHaveBeenCalledWith('/login')
     expect(sawNoAccess).toBe(false)
   })
