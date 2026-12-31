@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronRight, History, Store } from 'lucide-react'
+import { ChevronRight, History, Store, Users } from 'lucide-react'
 import { trackUsage } from '@/lib/usage'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
+import { TEAM_MANAGE_ROLES } from '@/lib/authz'
 import { ROLE_LABELS } from '@/lib/role-labels'
 import type { Membership, Role } from '@/types/auth'
 
@@ -342,7 +343,7 @@ function SessionProblem({ message, onRetry, onSignOut }: SessionProblemProps) {
 
 // MAIN PAGE
 
-export type ModuleKey = 'business' | 'operations' | 'upload'
+export type ModuleKey = 'business' | 'operations' | 'upload' | 'team'
 
 export interface ModuleDef {
   key: ModuleKey
@@ -382,6 +383,15 @@ export const MODULES: ModuleDef[] = [
     accentColor: '#f5820a',
     accentGlow: 'rgba(245,130,10,0.16)',
   },
+  {
+    key: 'team',
+    icon: <Users aria-hidden size={42} strokeWidth={1.2} color="#64a0f0" />,
+    title: 'Equipo',
+    description: 'Invitar personas y ver quién tiene acceso',
+    href: '/dashboard/equipo',
+    accentColor: '#64a0f0',
+    accentGlow: 'rgba(100,160,240,0.16)',
+  },
 ]
 
 // UI-only visibility check for module tiles — answers what a role SEES, not
@@ -393,6 +403,7 @@ export const MODULES: ModuleDef[] = [
 export function canAccessModule(role: Role | undefined, module: ModuleKey): boolean {
   if (!role) return false
 
+  if (module === 'team') return TEAM_MANAGE_ROLES.includes(role)
   if (role === 'owner' || role === 'super_admin') return true
   if (role === 'manager') return module !== 'upload'
   if (role === 'encargado' || role === 'staff') return module === 'operations'
@@ -410,7 +421,8 @@ export default function RoleSelectPage() {
   const selectedMembership = singleLocation
     ? memberships[0]
     : memberships.find(m => m.id === selectedMembershipId)
-  const modules = MODULES
+  // El equipo lo maneja solo el dueño: a los demás no se les muestra ni bloqueado.
+  const modules = MODULES.filter(m => m.key !== 'team' || canAccessModule(selectedMembership?.role, 'team'))
 
   const hasNoLocations = status === 'ready' && user?.memberships.length === 0
   useEffect(() => {
@@ -514,7 +526,7 @@ export default function RoleSelectPage() {
               </button>
             )}
 
-            <div className="grid w-full max-w-lg gap-3 min-[900px]:max-w-none min-[900px]:grid-cols-3 min-[900px]:gap-6">
+            <div className="grid w-full max-w-lg gap-3 min-[900px]:max-w-none min-[900px]:auto-cols-fr min-[900px]:grid-flow-col min-[900px]:gap-6">
               {modules.map(module => {
                 const hasAccess = canAccessModule(selectedMembership?.role, module.key)
 

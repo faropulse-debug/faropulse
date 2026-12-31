@@ -1,0 +1,128 @@
+// @vitest-environment node
+// SF-2 contra STG: el dueño invita, y la base decide quién puede qué. Todo lo que crea se borra.
+import { randomUUID } from 'node:crypto'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { NextRequest } from 'next/server'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { POST as verInvitacion } from '../app/api/invitacion/route'
+import { POST as aceptarInvitacion } from '../app/api/invitacion/aceptar/route'
+import { assertStagingEnvironment } from '../scripts/assert-stg'
+import type { TeamOverview } from '../lib/team'
+
+describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-2 · el dueño invita a su equipo · STG', () => {
+  const marca = randomUUID(), CLAVE = `Clave-${randomUUID()}`
+  const correo = (quien: string) => `qa-equipo-${quien}-${marca}@faropulse.test`
+  const local = {} as Record<'centro' | 'norte' | 'ajeno', string>
+  const orgs: string[] = [], ids = {} as Record<string, string>
+  const db = {} as Record<'duena' | 'socio' | 'gerente' | 'vecino', SupabaseClient>
+  let svc: SupabaseClient
+
+  const client = (key: string, name: string) => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
+    auth: { persistSession: false, autoRefreshToken: false, storageKey: `sf2-${name}` },
+  })
+  const must = <T,>({ data, error }: { data: T | null; error: { message: string } | null }) => { if (error) throw new Error(error.message); return data as T }
+  const llamar = async (ruta: (req: NextRequest) => Promise<Response>, body: object) => {
+    const res = await ruta(new Request('http://localhost/', { method: 'POST', body: JSON.stringify(body) }) as NextRequest)
+    return { status: res.status, body: await res.json() }
+  }
+  const invitar = (quien: SupabaseClient, email: string, access: [string, string][], nombre = 'Eva') =>
+    quien.rpc('team_invite', { p_name: nombre, p_email: email, p_access: access.map(([l, rol]) => ({ local: l, rol })) })
+  const equipo = async (quien = db.duena) => must(await quien.rpc('team_overview', { p_location_id: local.centro })) as TeamOverview
+  const aceptar = (token: string, email: string) => llamar(aceptarInvitacion, { token, correo: email, password: CLAVE })
+
+  beforeAll(async () => {
+    assertStagingEnvironment()
+    svc = client(process.env.SUPABASE_SERVICE_ROLE_KEY!, 'svc')
+    const [propia, ajena] = must(await svc.from('organizations').insert([{ name: `Equipo ${marca}` }, { name: `Vecino ${marca}` }]).select('id'))
+    orgs.push(propia.id, ajena.id)
+    const filas = must(await svc.from('locations').insert([{ org_id: propia.id, name: 'Centro' }, { org_id: propia.id, name: 'Norte' }, { org_id: ajena.id, name: 'Ajeno' }]).select('id, name'))
+    const de = (n: string) => filas.find(f => f.name === n)!.id
+    Object.assign(local, { centro: de('Centro'), norte: de('Norte'), ajeno: de('Ajeno') })
+    await Promise.all((['duena', 'socio', 'gerente', 'vecino'] as const).map(async quien => {
+      const { data, error } = await svc.auth.admin.createUser({ email: correo(quien), password: CLAVE, email_confirm: true })
+      if (error) throw error
+      ids[quien] = data.user.id
+    }))
+    const acceso = (quien: string, l: 'centro' | 'norte' | 'ajeno', role: string) => ({ user_id: ids[quien], org_id: l === 'ajeno' ? ajena.id : propia.id, location_id: local[l], role, is_active: true })
+    must(await svc.from('memberships').insert([
+      acceso('duena', 'centro', 'owner'), acceso('duena', 'norte', 'owner'), acceso('socio', 'centro', 'owner'),
+      acceso('gerente', 'centro', 'manager'), acceso('vecino', 'ajeno', 'owner'),
+    ]))
+    await Promise.all((['duena', 'socio', 'gerente', 'vecino'] as const).map(async quien => {
+      db[quien] = client(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, quien)
+      const { error } = await db[quien].auth.signInWithPassword({ email: correo(quien), password: CLAVE })
+      if (error) throw error
+    }))
+  }, 40_000)
+
+  afterAll(async () => {
+    await svc.from('memberships').delete().in('org_id', orgs)
+    await svc.from('invitations').delete().in('org_id', orgs)
+    await svc.from('locations').delete().in('org_id', orgs)
+    for (const id of orgs) for (let i = 0; i < 3 && (await svc.from('organizations').delete().eq('id', id)).error; i++);
+    const { data } = await svc.from('profiles').select('id').like('email', `qa-equipo-%-${marca}@faropulse.test`)
+    await Promise.all((data ?? []).map(p => svc.auth.admin.deleteUser(p.id)))
+    expect((await svc.from('organizations').select('id').in('id', orgs)).data).toEqual([])
+  }, 60_000)
+
+  it('la persona invitada entra con un rol distinto en cada local', async () => {
+    const token = must(await invitar(db.duena, correo('eva').toUpperCase(), [[local.centro, 'encargado'], [local.norte, 'staff']])) as string
+    expect((await equipo()).pendientes).toMatchObject([{ nombre: 'Eva', correo: correo('eva'), vencida: false }])
+    expect((await llamar(verInvitacion, { token })).body.locales).toEqual([{ nombre: 'Centro', rol: 'encargado' }, { nombre: 'Norte', rol: 'staff' }])
+    expect(await aceptar(token, correo('eva'))).toMatchObject({ status: 200 })
+
+    const { personas, pendientes } = await equipo()
+    expect(pendientes).toEqual([])
+    const accesos = personas.find(p => p.correo === correo('eva'))!.accesos
+    expect(accesos).toHaveLength(2)
+    expect(accesos).toEqual(expect.arrayContaining([{ local: local.centro, rol: 'encargado' }, { local: local.norte, rol: 'staff' }]))
+    expect((await invitar(db.duena, correo('eva'), [[local.centro, 'manager']])).error?.message).toBe('Esa persona ya tiene acceso a: Centro.')
+  }, 30_000)
+
+  it('nadie da más de lo que tiene', async () => {
+    const intentos = await Promise.all([
+      invitar(db.duena, correo('x'), [[local.centro, 'owner']]),
+      invitar(db.duena, correo('x'), [[local.centro, 'super_admin']]),
+      invitar(db.duena, correo('x'), [[local.centro, 'staff'], [local.ajeno, 'staff']]),
+      invitar(db.socio, correo('x'), [[local.norte, 'staff']]),
+      invitar(db.gerente, correo('x'), [[local.centro, 'staff']]),
+      invitar(db.vecino, correo('x'), [[local.centro, 'staff']]),
+      db.gerente.rpc('team_overview', { p_location_id: local.centro }),
+      db.vecino.rpc('team_overview', { p_location_id: local.centro }),
+      db.duena.rpc('team_check_email', { p_email: correo('x') }),
+    ])
+    expect(intentos.map(i => i.error?.code)).toEqual(Array(9).fill('42501'))
+  }, 20_000)
+
+  it('cada dueño ve y maneja solo lo de sus locales', async () => {
+    must(await invitar(db.duena, correo('dos'), [[local.centro, 'staff'], [local.norte, 'staff']]))
+    const deSocio = await equipo(db.socio)
+    expect(deSocio.locales.map(l => l.nombre)).toEqual(['Centro'])
+    expect(deSocio.pendientes).toEqual([])
+    expect(new Set(deSocio.personas.flatMap(p => p.accesos.map(a => a.local)))).toEqual(new Set([local.centro]))
+
+    const { id } = (await equipo()).pendientes[0]
+    for (const otro of [db.socio, db.gerente, db.vecino]) {
+      expect((await otro.rpc('team_cancel_invitation', { p_invitation_id: id })).error?.code).toBe('P0001')
+      expect((await otro.rpc('team_renew_invitation', { p_invitation_id: id, p_email: correo('x') })).error?.code).toBe('P0001')
+    }
+    must(await db.duena.rpc('team_cancel_invitation', { p_invitation_id: id }))
+    expect((await equipo()).pendientes).toEqual([])
+  }, 30_000)
+
+  it('si quien invitó deja de ser dueño, su enlace no sirve', async () => {
+    const token = must(await invitar(db.socio, correo('tres'), [[local.centro, 'manager']])) as string
+    const poner = (is_active: boolean) => svc.from('memberships').update({ is_active }).eq('user_id', ids.socio)
+    must(await poner(false))
+    expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'vencida' })
+    expect(await aceptar(token, correo('tres'))).toMatchObject({ status: 410 })
+    expect((await svc.from('profiles').select('id').eq('email', correo('tres'))).data).toEqual([])
+
+    // Otro dueño del mismo local la puede renovar a su nombre.
+    const { id } = (await equipo()).pendientes[0]
+    const nuevo = must(await db.duena.rpc('team_renew_invitation', { p_invitation_id: id, p_email: correo('tres') })) as string
+    expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'no_existe' })
+    expect(await aceptar(nuevo, correo('tres'))).toMatchObject({ status: 200 })
+    must(await poner(true))
+  }, 30_000)
+})

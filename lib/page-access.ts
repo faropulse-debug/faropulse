@@ -1,5 +1,5 @@
 import type { Role } from '@/types/auth'
-import { WRITE_ROLES } from '@/lib/authz'
+import { TEAM_MANAGE_ROLES, WRITE_ROLES } from '@/lib/authz'
 
 /**
  * All five roles — the default for dashboard pages that are pure stubs or
@@ -35,6 +35,7 @@ export const PAGE_ACCESS: readonly { prefix: string; roles: readonly Role[] }[] 
   { prefix: '/dashboard/reconcile', roles: WRITE_ROLES },
   { prefix: '/dashboard/upload',    roles: WRITE_ROLES },
   { prefix: '/dashboard/business-config', roles: WRITE_ROLES },
+  { prefix: '/dashboard/equipo',    roles: TEAM_MANAGE_ROLES },
 ]
 
 export function rolesForPath(pathname: string): readonly Role[] {
