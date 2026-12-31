@@ -9,7 +9,7 @@ y "Traspaso entre agentes". Las secciones de otros roles no te habilitan a nada.
 | Claude Code | backend, SQL, migraciones, arquitectura, CI | fix/*, feat/*, chore/*, docs/*, test/* | ~/faro-cc |
 | Codex UI | interfaz | feature/ui-* | ~/faro-codex |
 | Codex QA | verificación | feature/qa-* | ~/faro-ag |
-| Tano (humano) | decide producto, autoriza cada release a main, aplica SQL a PROD | – | – |
+| Tano (humano) | decide producto, autoriza cada release a main | – | – |
 
 QA cruzada: nadie verifica su propio trabajo. Lo que construye Claude Code lo
 verifica Codex QA. Lo que construye Codex UI lo revisa Claude Code (código);
@@ -23,8 +23,8 @@ Tano mira la pantalla antes del release.
 2. REGLA DE LA FUENTE. Un reporte no es evidencia. Leé el código de origin/develop
    (o de la rama del PR que revisás) y la base real, nunca notas, memoria ni
    resúmenes de otro agente.
-3. PROD (proyecto lahnngwyfbejgesulafr). Ningún agente escribe en PROD, por ninguna
-   vía. Leer PROD: solo con los scripts de solo lectura documentados
+3. PROD (proyecto lahnngwyfbejgesulafr). Nadie escribe en PROD fuera de "SQL en PROD"
+   (ver "Autonomía"). Leer PROD: solo con los scripts de solo lectura documentados
    (scripts/README.md y scripts/estado-real.ts) y solo cuando Tano lo pida en esa
    tarea. Si un comando apunta a PROD fuera de ese caso, abortá.
 4. STG es egjxyskqhnmuqwkrbshu. Antes de correr a mano cualquier prueba, consulta o
@@ -61,15 +61,20 @@ Tano mira la pantalla antes del release.
     vulnerabilidad abierta ni incluye SQL para PROD. Eso va solo en la respuesta a
     Tano. Esta regla les gana a todas las que piden documentar o publicar algo.
     Las migraciones se siguen versionando en supabase/migrations/, con texto
-    neutro; lo que no se publica es el bloque para pegar en PROD.
+    neutro; lo que no se publica es el bloque que se ejecuta en PROD.
 
 ## Autonomía
 - DEVELOP: Claude Code mergea sin preguntar, con merge commit, si los checks están en
   verde, no hay conflictos y el otro agente dio APTO sin bloqueantes. Los demás
   agentes no mergean.
 - MAIN: solo con autorización de Tano para ese release.
-- SQL EN PROD: lo aplica Tano.
-- FRENAR Y PREGUNTAR: NO APTO tras 2 rondas, CI rojo sin causa clara, borrar datos,
+- SQL EN PROD: lo ejecuta Claude Code, y solo él, cuando se cumple todo, en este orden:
+  1) ensayo en STG, 2) APTO de Codex sobre ese archivo exacto (sha256), 3) respaldo de
+  PROD verificado justo antes. Es una sola transacción que se cancela si algo no
+  coincide y termina con una tabla de control. Se corre una vez: si falla o se corta la
+  conexión, se lee el estado antes de cualquier otro intento. Cada corrida se registra en
+  el PR, sin el SQL. Regla transitoria (Tano, 31/12/2026): termina con RB-7.
+- FRENAR Y PREGUNTAR: NO APTO tras 3 rondas, CI rojo sin causa clara, borrar datos,
   cambiar quién ve o hace algo fuera de la historia, contratar un servicio, gastar
   plata o una decisión de producto. Se frena ese tema y se sigue con el resto.
 - Las preguntas se juntan y van con recomendación al cierre de la tanda.
@@ -112,7 +117,7 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
   "APTO para PROD (código + STG verificados; PROD coincide)"
   "APTO en código y STG; NO APTO para PROD porque <motivo>"
   "NO APTO: <motivo>"
-- "PROD coincide" solo se afirma con la salida que pegue Tano. Sin esa salida, el
+- "PROD coincide" solo se afirma con la salida de la lectura de PROD. Sin esa salida, el
   motivo es "PROD sin verificar".
 - Si el pedido fija otra frase de cierre (p. ej. una revisión de documentos), usá esa.
 
@@ -152,7 +157,7 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - En toda revisión, Codex separa sus hallazgos en BLOQUEANTE (lo introduce o empeora
   este PR) y PREEXISTENTE O MENOR (se anota para otro PR). Solo los bloqueantes
   justifican un NO APTO. Esta regla va al final de cada criterio que se le pasa.
-- Máximo 2 rondas. Sin acuerdo: frenar y elevar a Tano las dos posturas.
+- Máximo 3 rondas. Sin acuerdo: frenar y elevar a Tano las dos posturas.
 - Si un PR nace de otro, no se actualizan los dos por separado. Primero se mergea el
   de abajo y después se actualiza el de arriba.
 - Cada agente trabaja en su clon.

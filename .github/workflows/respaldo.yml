@@ -2,7 +2,7 @@ name: Respaldo
 
 # RB-4 · Todos los días y antes de cada publicación. Desde main copia PROD; desde una rama
 # ensayo/* copia STG. Las claves viven en el environment, y el de PROD solo admite main.
-# En main no corre hasta que la variable PUBLICACION_ACTIVA diga "si".
+# En main corre mientras la variable RESPALDO_ACTIVO diga "si".
 on:
   schedule:
     - cron: '30 7 * * *' # 04:30 en Argentina
@@ -17,7 +17,7 @@ permissions:
 jobs:
   respaldo:
     name: Respaldo con restauración de prueba
-    if: github.ref != 'refs/heads/main' || vars.PUBLICACION_ACTIVA == 'si'
+    if: github.ref != 'refs/heads/main' || vars.RESPALDO_ACTIVO == 'si'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
