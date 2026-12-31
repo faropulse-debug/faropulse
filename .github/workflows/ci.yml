@@ -144,7 +144,8 @@ jobs:
     name: Recorrido en navegador
     # Los PRs de Dependabot y de otros repos no reciben los secretos de STG.
     if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    # Fijo: Playwright 1.60 no soporta todavía el Ubuntu de ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
