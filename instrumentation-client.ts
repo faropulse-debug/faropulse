@@ -8,7 +8,8 @@ Sentry.init({
   enableLogs: true,
   replaysSessionSampleRate: 0,
   replaysOnErrorSampleRate: 0,
-  sendDefaultPii: true,
+  // Con true, el SDK suma cookies, cuerpos de pedidos y direcciones IP.
+  sendDefaultPii: false,
   beforeSend: scrubEvent,
   beforeSendTransaction: scrubEvent,
 });

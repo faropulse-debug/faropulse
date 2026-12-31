@@ -9,7 +9,7 @@ import type { PlatformClient } from '@/lib/platform-client'
 export interface PendingOwnerRow { invitation_id: string; org_id: string; nombre: string; correo: string; vence: string }
 
 /** El dueño todavía no aceptó: se puede generar otro enlace, con el correo corregido si estaba mal. */
-export function PendingOwner({ db, row, onLink, onChanged }: { db: PlatformClient; row: PendingOwnerRow; onLink: (link: Link) => void; onChanged: () => void }) {
+export function PendingOwner({ db, row, onLink, onChanged }: { db: PlatformClient; row: PendingOwnerRow; onLink: (link: Link | null) => void; onChanged: () => void }) {
   const [email, setEmail] = useState(row.correo)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
@@ -20,6 +20,8 @@ export function PendingOwner({ db, row, onLink, onChanged }: { db: PlatformClien
     e.preventDefault()
     setSending(true)
     setError('')
+    // Si se pierde la respuesta, el enlace a la vista pudo haber dejado de servir.
+    onLink(null)
     let problem = 'No se pudo generar el enlace. Probá de nuevo.'
     try {
       const { data, error } = await db.rpc('platform_renew_owner_link', { p_invitation_id: row.invitation_id, p_email: email })

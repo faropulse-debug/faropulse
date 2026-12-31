@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { inputClass, Loading, LoadError, PrimaryButton } from '@/components/plataforma/ui'
 import { MIN_PASSWORD, type InvitationInfo } from '@/lib/invitations'
 import { ROLE_LABELS } from '@/lib/role-labels'
@@ -26,13 +26,15 @@ export default function InvitacionPage() {
       .then(data => { if (!cancelled) { setToken(current); setInfo(data) } }, () => { if (!cancelled) setInfo('error') })
     return () => { cancelled = true }
   }, [])
+  /** Descarta la consulta en curso: vale solo la última. */
+  const cancel = useRef(() => {})
+  const restart = useCallback(() => { cancel.current(); setInfo('cargando'); cancel.current = load() }, [load])
   useEffect(() => {
-    let cancel = load()
+    cancel.current = load()
     // Otro enlace abierto en esta misma pestaña: se empieza de nuevo con ese.
-    const onHashChange = () => { cancel(); setInfo('cargando'); cancel = load() }
-    window.addEventListener('hashchange', onHashChange)
-    return () => { cancel(); window.removeEventListener('hashchange', onHashChange) }
-  }, [load])
+    window.addEventListener('hashchange', restart)
+    return () => { cancel.current(); window.removeEventListener('hashchange', restart) }
+  }, [load, restart])
 
   return (
     <main className="min-h-[100dvh] px-4 py-10" style={{ background: 'var(--color-bg-primary)' }}>
@@ -40,10 +42,10 @@ export default function InvitacionPage() {
         FARO<span style={{ color: 'var(--color-accent-primary)' }}>PULSE</span>
       </h1>
       {info === 'cargando' ? <Loading />
-        : info === 'error' ? <LoadError onRetry={() => { setInfo('cargando'); load() }}>No se pudo abrir la invitación. Revisá tu conexión.</LoadError>
+        : info === 'error' ? <LoadError onRetry={restart}>No se pudo abrir la invitación. Revisá tu conexión.</LoadError>
         : info === 'listo' ? <Done>Listo, ya tenés acceso.</Done>
         : info.estado !== 'vigente' ? <Done>{DEAD[info.estado]}</Done>
-        : <Accept key={token} token={token} info={info} onDone={() => setInfo('listo')} />}
+        : <Accept key={token} token={token} info={info} onDone={() => { if (window.location.hash.slice(1) === token) setInfo('listo') }} />}
     </main>
   )
 }

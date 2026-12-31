@@ -5,7 +5,8 @@ Sentry.init({
   dsn: process.env.SENTRY_DSN,
   tracesSampleRate: 0.1,
   enableLogs: true,
-  sendDefaultPii: true,
+  // Con true, el SDK suma cookies, cuerpos de pedidos y direcciones IP.
+  sendDefaultPii: false,
   beforeSend: scrubEvent,
   beforeSendTransaction: scrubEvent,
 });
