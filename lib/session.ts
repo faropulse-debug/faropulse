@@ -1,14 +1,19 @@
-import { getSupabase } from '@/lib/supabase'
+import { getSupabase, readCookies } from '@/lib/supabase'
+import { CLOSED_SESSION_COOKIE, storedSessions } from '@/lib/closed-session'
 import { logger } from '@/lib/logger'
 
 const SIGN_OUT_TIMEOUT_MS = 5_000
-/** Las cookies en las que @supabase/ssr guarda la sesión, partidas o no. */
-const SESSION_COOKIE = /^sb-.+-auth-token(\.\d+|-code-verifier(\.\d+)?)?$/
+const ONE_YEAR_S = 31_536_000
 
-function clearSessionCookies() {
-  for (const cookie of document.cookie.split('; ')) {
-    const name = cookie.split('=')[0]
-    if (SESSION_COOKIE.test(name)) document.cookie = `${name}=; path=/; max-age=0`
+/** Borra la sesión de este navegador y recuerda que se cerró (ver lib/closed-session.ts). */
+function forget(sessions: ReturnType<typeof storedSessions>) {
+  const id = sessions.find(s => s.id)?.id
+  if (id) {
+    const secure = window.location.protocol === 'https:' ? '; secure' : ''
+    document.cookie = `${CLOSED_SESSION_COOKIE}=${id}; path=/; max-age=${ONE_YEAR_S}; samesite=lax${secure}`
+  }
+  for (const { name } of readCookies()) {
+    if (sessions.some(s => name.startsWith(s.key))) document.cookie = `${name}=; path=/; max-age=0`
   }
 }
 
@@ -18,6 +23,7 @@ function clearSessionCookies() {
  */
 export async function closeSession(): Promise<void> {
   const { auth } = getSupabase()
+  const sessions = storedSessions(readCookies())
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), SIGN_OUT_TIMEOUT_MS) })
   const result = await Promise.race([
@@ -25,12 +31,19 @@ export async function closeSession(): Promise<void> {
     timeout,
   ])
   clearTimeout(timer)
+  forget(sessions)
   if (result !== 'timeout' && !result?.error) return
 
   logger.warn('[closeSession] el servidor no confirmó el cierre; se borra la sesión local')
-  clearSessionCookies()
   if (result === 'timeout') {
-    // Lo que quedó esperando podría volver a guardar la sesión: recargar lo corta.
+    // El cliente sigue ocupado: se les avisa a las otras pestañas por su mismo canal y se recarga.
+    if (typeof BroadcastChannel !== 'undefined') {
+      for (const { key } of sessions) {
+        const channel = new BroadcastChannel(key)
+        channel.postMessage({ event: 'SIGNED_OUT', session: null })
+        channel.close()
+      }
+    }
     window.location.replace('/login')
     return
   }

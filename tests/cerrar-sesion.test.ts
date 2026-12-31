@@ -1,86 +1,186 @@
 // Cerrar sesión, con el cliente real de Supabase y su guardado real en cookies.
-import { createBrowserClient } from '@supabase/ssr'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { closeSession } from '@/lib/session'
+import { NextRequest } from 'next/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CLOSED_SESSION_COOKIE, withoutClosedSession } from '@/lib/closed-session'
 
-const URL_ = 'https://prueba.supabase.co'
-const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
-let client: ReturnType<typeof createBrowserClient>
-vi.mock('@/lib/supabase', () => ({ getSupabase: () => client }));
+vi.mock('@/lib/env', () => ({ env: { supabaseUrl: 'https://prueba.supabase.co', supabaseAnonKey: 'anon' } }));
+// Cada pestaña tiene su propio cliente: la librería guarda uno solo por proceso.
+vi.mock('@supabase/ssr', async original => {
+  const ssr = await original<typeof import('@supabase/ssr')>()
+  return { ...ssr, createBrowserClient: (url: string, key: string, options: object) => ssr.createBrowserClient(url, key, { ...options, isSingleton: false }) }
+});
+// Cada pestaña tiene su propio turno: el de la librería es uno por proceso y acá las uniría.
+vi.mock('@supabase/auth-js', () => ({ processLock: (_: string, __: number, fn: () => Promise<unknown>) => fn() }));
 
+type Answer = (url: string) => Promise<Response>
+const fetchMock = vi.fn<Answer>()
 const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url')
-const USER = { id: 'u1', aud: 'authenticated', email: 'a@faropulse.test', app_metadata: {}, user_metadata: { relleno: 'x'.repeat(4000) }, created_at: '' }
-const sessionFor = (seconds: number) => {
+const USER = { id: 'u1', aud: 'authenticated', email: 'a@faropulse.test', app_metadata: {}, user_metadata: { relleno: 'ñ'.repeat(4000) }, created_at: '' }
+const sessionFor = (seconds: number, id = 's1') => {
   const exp = Math.floor(Date.now() / 1000) + seconds
-  return { access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u1', exp })}.${b64('x')}`, refresh_token: 'r1', token_type: 'bearer', expires_in: seconds, expires_at: exp, user: USER }
+  return { access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u1', exp, session_id: id })}.${b64('x')}`, refresh_token: `r-${id}`, token_type: 'bearer', expires_in: seconds, expires_at: exp, user: USER }
 }
-const authCookies = () => document.cookie.split('; ').filter(c => c.startsWith('sb-'))
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
-const events: string[] = []
+const authCookies = () => document.cookie.split('; ').filter(c => c.startsWith('sb-'))
+const deferred = () => { let answer!: (r: Response) => void; const response = new Promise<Response>(r => { answer = r }); return { response, answer } }
 
-/** Entra con una sesión que vence en `seconds` y queda guardada, partida en varias cookies. */
-async function enter(seconds = 3600) {
-  fetchMock.mockImplementation(async () => json(200, sessionFor(seconds)))
-  client = createBrowserClient(URL_, 'anon', { isSingleton: false, global: { fetch: fetchMock as unknown as typeof fetch }, auth: { autoRefreshToken: false } })
-  client.auth.onAuthStateChange((event: string) => { events.push(event) })
-  const { error } = await client.auth.signInWithPassword({ email: 'a', password: 'b' })
-  expect(error).toBeNull()
-  expect(authCookies().length).toBeGreaterThan(1)
+/** Una pestaña: su propio cliente, con las cookies del navegador en común. */
+async function openTab() {
+  vi.resetModules()
+  const { getSupabase } = await import('@/lib/supabase')
+  const { closeSession } = await import('@/lib/session')
+  const events: string[] = []
+  const { auth } = getSupabase()
+  await auth.stopAutoRefresh()
+  auth.onAuthStateChange((event: string) => { events.push(event) })
   await vi.waitFor(() => expect(events).toContain('INITIAL_SESSION'))
   events.length = 0
+  return { auth, closeSession, events }
+}
+type Tab = Awaited<ReturnType<typeof openTab>>
+
+async function enter(tab: Tab, seconds = 3600, id = 's1') {
+  fetchMock.mockImplementation(async () => json(200, sessionFor(seconds, id)))
+  expect((await tab.auth.signInWithPassword({ email: 'a', password: 'b' })).error).toBeNull()
+  expect(authCookies().length).toBeGreaterThan(1)
+  tab.events.length = 0
 }
 
 beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
+  for (const c of document.cookie.split('; ')) document.cookie = `${c.split('=')[0]}=; path=/; max-age=0`
   document.cookie = 'faro_otra=1; path=/'
 })
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); fetchMock.mockReset() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); fetchMock.mockReset() })
 
-const expectClosed = async () => {
-  expect(authCookies()).toEqual([])
+/** Ni guardada, ni recuperable por alguien que abre la app de nuevo. */
+async function expectClosed() {
   expect(document.cookie).toContain('faro_otra=1')
-  expect((await client.auth.getSession()).data.session).toBeNull()
+  fetchMock.mockImplementation(async () => json(200, sessionFor(3600)))
+  const later = await openTab()
+  expect((await later.auth.getSession()).data.session).toBeNull()
+  expect(authCookies()).toEqual([])
 }
 
-it('si el servidor confirma, cierra como siempre', async () => {
-  await enter()
-  fetchMock.mockImplementation(async () => new Response(null, { status: 204 }))
-  await closeSession()
-  await expectClosed()
-  expect(events).toEqual(['SIGNED_OUT'])
-})
-
-it.each<[string, () => Promise<Response>]>([
+const SERVER_ANSWERS: [string, () => Promise<Response>][] = [
+  ['el servidor confirma', async () => new Response(null, { status: 204 })],
   ['no hay red', async () => { throw new TypeError('Failed to fetch') }],
   ['el servidor responde 503', async () => json(503, { message: 'caído' })],
   ['el servidor responde 429', async () => json(429, { message: 'despacio' })],
-])('si %s, la sesión no queda en el navegador', async (_, answer) => {
-  await enter()
+]
+
+it.each(SERVER_ANSWERS)('si %s, la sesión no queda en el navegador', async (_, answer) => {
+  const tab = await openTab()
+  await enter(tab)
   fetchMock.mockImplementation(answer)
-  await closeSession()
+  await tab.closeSession()
+  expect(authCookies()).toEqual([])
+  expect(tab.events).toEqual(['SIGNED_OUT'])
   await expectClosed()
-  expect(events).toEqual(['SIGNED_OUT'])
 })
 
 it('con la sesión por vencer y sin red, también cierra', async () => {
-  await enter(10)
+  const tab = await openTab()
+  await enter(tab, 10)
   fetchMock.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
   vi.useFakeTimers()
-  const done = closeSession()
+  const done = tab.closeSession()
   await vi.advanceTimersByTimeAsync(60_000)
-  await done.catch(() => {})
-  expect(authCookies()).toEqual([])
+  await done
+  vi.useRealTimers()
+  await expectClosed()
 })
 
 it('si el servidor no contesta, a los 5 segundos la borra igual', async () => {
-  await enter()
+  const tab = await openTab()
+  await enter(tab)
   fetchMock.mockImplementation(() => new Promise(() => {}))
   vi.useFakeTimers()
-  const done = closeSession()
+  const done = tab.closeSession()
   await vi.advanceTimersByTimeAsync(4_900)
   expect(authCookies().length).toBeGreaterThan(1)
   await vi.advanceTimersByTimeAsync(200)
   await done
   expect(authCookies()).toEqual([])
+  vi.useRealTimers()
+  await expectClosed()
+})
+
+describe('una renovación que ya estaba en camino no la trae de vuelta', () => {
+  it.each([...SERVER_ANSWERS, ['el servidor no contesta', () => new Promise<Response>(() => {})] as [string, () => Promise<Response>]])(
+    'desde otra pestaña, si %s', async (when, answer) => {
+      const tab = await openTab()
+      await enter(tab)
+      const other = await openTab()
+      const renewal = deferred()
+      fetchMock.mockImplementation(url => url.includes('/token') ? renewal.response : answer())
+      const pending = other.auth.refreshSession()
+      await vi.waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes('/token'))).toBe(true))
+
+      vi.useFakeTimers()
+      const done = tab.closeSession()
+      await vi.advanceTimersByTimeAsync(5_100)
+      await done
+      vi.useRealTimers()
+
+      renewal.answer(json(200, sessionFor(3600)))
+      await pending
+      expect((await other.auth.getSession()).data.session).toBeNull()
+      // Sin respuesta, esta pestaña ya se recargó: la abre expectClosed.
+      if (when !== 'el servidor no contesta') expect((await tab.auth.getSession()).data.session).toBeNull()
+      await expectClosed()
+    })
+
+  it('desde el servidor, que la escribe directo en las cookies', async () => {
+    const tab = await openTab()
+    await enter(tab)
+    const saved = document.cookie.split('; ').filter(c => c.startsWith('sb-'))
+    fetchMock.mockImplementation(async () => json(503, {}))
+    await tab.closeSession()
+    for (const c of saved) document.cookie = `${c}; path=/`
+    expect((await tab.auth.getSession()).data.session).toBeNull()
+    await expectClosed()
+  })
+})
+
+it('después de cerrar se puede volver a entrar', async () => {
+  const tab = await openTab()
+  await enter(tab)
+  fetchMock.mockImplementation(async () => json(503, {}))
+  await tab.closeSession()
+  await enter(tab, 3600, 's2')
+  expect((await tab.auth.getSession()).data.session?.refresh_token).toBe('r-s2')
+  const later = await openTab()
+  expect((await later.auth.getSession()).data.session?.refresh_token).toBe('r-s2')
+})
+
+describe('el servidor tampoco acepta una sesión cerrada', () => {
+  const cookiesOf = (id: string) => `sb-prueba-auth-token=base64-${b64(sessionFor(3600, id))}`
+  const visit = async (cookie: string) => {
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://prueba.supabase.co')
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon')
+    fetchMock.mockImplementation(async () => json(200, USER))
+    const { proxy } = await import('@/proxy')
+    const { requireUser } = await import('@/lib/api-auth')
+    const request = (path: string) => new NextRequest(`https://faro.test${path}`, { headers: { cookie } })
+    const page = await proxy(request('/role-select'))
+    const api = await requireUser(request('/api/pnl'))
+    vi.unstubAllEnvs()
+    return { page: page.headers.get('location'), api: api instanceof Response ? api.status : api.userId }
+  }
+  it('la cerrada va a /login y la API responde 401', async () => {
+    expect(await visit(`${cookiesOf('s1')}; ${CLOSED_SESSION_COOKIE}=s1`)).toEqual({ page: 'https://faro.test/login', api: 401 })
+  })
+  it('una nueva entra, aunque haya otra cerrada', async () => {
+    expect(await visit(`${cookiesOf('s2')}; ${CLOSED_SESSION_COOKIE}=s1`)).toEqual({ page: null, api: 'u1' })
+  })
+})
+
+it('sin una sesión cerrada, o si no se puede leer, no toca las cookies', () => {
+  const cookies = [{ name: 'sb-prueba-auth-token', value: 'roto' }, { name: 'otra', value: '1' }]
+  expect(withoutClosedSession(cookies)).toEqual(cookies)
+  const withClosed = [...cookies, { name: CLOSED_SESSION_COOKIE, value: 's1' }]
+  expect(withoutClosedSession(withClosed)).toEqual(withClosed)
 })
