@@ -50,6 +50,8 @@ export interface DashboardData {
   financialResults:   FinancialResult[]
   /** No se pudo leer el P&L: que la lista venga vacía no quiere decir que falte cargarlo. */
   financialResultsFailed: boolean
+  /** Lo mismo para las ventas: una lista vacía por error no es "vendiste $0". */
+  ventasFailed: { diarias: boolean; semanales: boolean; mensuales: boolean }
   ventasPorCanal:     VentaCanal[]
   ventasPorFamilia:   VentaFamilia[]
   ventasPorDiaSemana: VentaDiaSemana[]
@@ -83,6 +85,9 @@ function safeArr<T = any>(result: PromiseSettledResult<any>, name: string): T[] 
   }
   return (result.value?.data ?? []) as T[]
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const failed = (result: PromiseSettledResult<any>) => result.status === 'rejected' || Boolean(result.value?.error)
 
 // Detects PGRST301 (JWT expired) / HTTP 401 from a settled RPC result.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,6 +155,7 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
     try {
       // allSettled: each RPC resolves independently — one failure never kills the rest.
       let results = await runAllRPCs(locationId, onFirstNumber)
+      let sessionLost = false
 
       // Auto-recovery: if any RPC returned an auth error (JWT expired / 401),
       // call refreshSession() to force a new JWT from @supabase/ssr,
@@ -162,6 +168,7 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
         const isEmpty = results.every(r => r.status === 'rejected' || !r.value?.data?.length)
         if (results.some(isAuthError) || (refreshError && isEmpty)) {
           logger.warn('[useDashboardData] reintento también falló — dejando estado vacío')
+          sessionLost = true
           trackSessionError('sesion', user, locationId)
           setError('Se cortó la sesión. Recargá la página para volver a entrar.')
         }
@@ -172,7 +179,12 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
         ventasSemanales:    safeArr<VentaSemanal>    (results[1], 'get_ventas_semanales'),
         ventasMensuales:    safeArr<VentaMensual>    (results[2], 'get_ventas_mensuales'),
         financialResults:   safeArr<FinancialResult> (results[3], 'get_financial_results'),
-        financialResultsFailed: results[3].status === 'rejected' || Boolean(results[3].value?.error),
+        financialResultsFailed: failed(results[3]),
+        ventasFailed: {
+          diarias:   sessionLost || failed(results[0]),
+          semanales: sessionLost || failed(results[1]),
+          mensuales: sessionLost || failed(results[2]),
+        },
         ventasPorCanal:     safeArr<VentaCanal>      (results[4], 'get_ventas_por_canal'),
         ventasPorFamilia:   safeArr<VentaFamilia>    (results[5], 'get_ventas_por_familia'),
         ventasPorDiaSemana: safeArr<VentaDiaSemana>  (results[6], 'get_ventas_por_dia_semana'),

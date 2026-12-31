@@ -5,15 +5,18 @@ const AMBER = '#f5820a'
 interface PulsoCardProps {
   label:           string
   value:           string
-  vsAnterior:      number
+  /** null: no hay con qué comparar, no se muestra. */
+  vsAnterior:      number | null
   subtitle?:       string
   tbd?:            boolean
+  /** La consulta falló: se dice, en vez de mostrar un número que no es. */
+  failed?:         boolean
   accentOverride?: string
 }
 
-export function PulsoCard({ label, value, vsAnterior, subtitle, tbd, accentOverride }: PulsoCardProps) {
-  const isUp        = vsAnterior >= 0
-  const accentColor = accentOverride ?? (isUp ? '#22c55e' : '#ef4444')
+export function PulsoCard({ label, value, vsAnterior, subtitle, tbd, failed, accentOverride }: PulsoCardProps) {
+  const isUp        = (vsAnterior ?? 0) >= 0
+  const accentColor = failed ? 'rgba(255,255,255,0.4)' : accentOverride ?? (isUp ? '#22c55e' : '#ef4444')
   return (
     <div style={{
       position: 'relative',
@@ -42,6 +45,11 @@ export function PulsoCard({ label, value, vsAnterior, subtitle, tbd, accentOverr
             borderRadius: '6px', padding: '4px 10px',
           }}>TBD</span>
         </div>
+      ) : failed ? (
+        <div style={{
+          fontFamily: 'var(--font-body)', fontWeight: 600, fontSize: '0.95rem',
+          color: 'rgba(255,255,255,0.7)', marginBottom: '12px',
+        }}>No se pudo cargar</div>
       ) : (
         <div style={{
           fontFamily: 'var(--font-body)', fontWeight: 700, fontSize: '1.65rem',
@@ -49,7 +57,7 @@ export function PulsoCard({ label, value, vsAnterior, subtitle, tbd, accentOverr
         }}>{value}</div>
       )}
 
-      {!tbd && (
+      {!tbd && !failed && vsAnterior !== null && (
         <div style={{
           display: 'flex', alignItems: 'center', gap: '5px',
           fontFamily: 'var(--font-body)', fontSize: '0.72rem', color: accentColor,
