@@ -7,9 +7,8 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest } from 'next/server';
 
-// Import all 6 write routes
+// Import all 5 write routes
 import { POST as cucinagoUpload } from '@/app/api/upload/cucinago/route';
-import { POST as financialUpload } from '@/app/api/upload/financial/route';
 import { POST as itemsUpload } from '@/app/api/upload/items/route';
 import { POST as salesUpload } from '@/app/api/upload/sales/route';
 import { POST as contractUpload } from '@/app/api/upload/[contract_id]/route';
@@ -52,7 +51,6 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
 
   const routes = [
     { name: 'upload/cucinago', handler: cucinagoUpload },
-    { name: 'upload/financial', handler: financialUpload },
     { name: 'upload/items', handler: itemsUpload },
     { name: 'upload/sales', handler: salesUpload },
     { name: 'upload/[contract_id]', handler: contractUpload },
@@ -60,10 +58,10 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
   ];
   
   function createReq(token: string, name: string) {
-    const isForm = name.startsWith('upload/sales') || name.startsWith('upload/items') || name.startsWith('upload/financial') || name.startsWith('upload/[contract_id]');
+    const isForm = name.startsWith('upload/sales') || name.startsWith('upload/items') || name.startsWith('upload/[contract_id]');
     
-    let body: any;
-    let headers: any = { 'Authorization': `Bearer ${token}` };
+    let body: BodyInit;
+    const headers: Record<string, string> = { 'Authorization': `Bearer ${token}` };
     
     if (isForm) {
       const formData = new FormData();
@@ -71,7 +69,6 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
       
       let fieldName = 'items';
       if (name.includes('sales')) fieldName = 'ventas';
-      if (name.includes('financial')) fieldName = 'financial';
       if (name.includes('contract')) fieldName = 'ventas'; // maxirest-sales uses ventas
 
       formData.append(fieldName, new Blob(['']), 'dummy.csv');
@@ -96,23 +93,23 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
     const ctx = { params: Promise.resolve({ contract_id: 'maxirest-sales' }) };
 
     it(`Owner recibe 400 (Bad Request) o 200 pero NO 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(ownerToken, name), ctx as any);
+      const res = await handler(createReq(ownerToken, name), ctx);
       expect(res.status).not.toBe(403);
       expect(res.status).not.toBe(401);
     });
     
     it(`Manager recibe 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(managerToken, name), ctx as any);
+      const res = await handler(createReq(managerToken, name), ctx);
       expect(res.status).toBe(403);
     });
 
     it(`Encargado recibe 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(encargadoToken, name), ctx as any);
+      const res = await handler(createReq(encargadoToken, name), ctx);
       expect(res.status).toBe(403);
     });
 
     it(`Staff recibe 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(staffToken, name), ctx as any);
+      const res = await handler(createReq(staffToken, name), ctx);
       expect(res.status).toBe(403);
     });
   }

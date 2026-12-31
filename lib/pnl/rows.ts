@@ -1,21 +1,28 @@
 import { computePnL, type PnLInputs } from './formulas'
 
-export interface FinRow {
+export interface PnLRow {
+  categoria: string
+  concepto:  string
+  monto:     number
+}
+
+export interface FinRow extends PnLRow {
   org_id:      string
   location_id: string
   periodo:     string
-  categoria:   string
-  concepto:    string
-  monto:       number
 }
 
-/** Las filas de financial_results de un mes. */
+/** Las filas de financial_results de un mes, con su local y su organización. */
 export function buildRows(inputs: PnLInputs, orgId: string, locationId: string, periodo: string): FinRow[] {
+  return pnlRows(inputs).map(row => ({ org_id: orgId, location_id: locationId, periodo, ...row }))
+}
+
+/** Los conceptos del P&L de un mes. */
+export function pnlRows(inputs: PnLInputs): PnLRow[] {
   const c = computePnL(inputs)
 
-  const r = (categoria: string, concepto: string, monto: number): FinRow => ({
-    org_id: orgId, location_id: locationId, periodo, categoria, concepto,
-    monto: parseFloat(monto.toFixed(2)),
+  const r = (categoria: string, concepto: string, monto: number): PnLRow => ({
+    categoria, concepto, monto: parseFloat(monto.toFixed(2)),
   })
 
   return [

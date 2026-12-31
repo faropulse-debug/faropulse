@@ -16,3 +16,6 @@ import type { Role } from '@/types/auth'
  * should change too, so a role is never shown a form it can't actually submit.
  */
 export const WRITE_ROLES: readonly Role[] = ['owner', 'super_admin']
+
+/** Quién ve el P&L en pantalla. La base lo vuelve a comprobar con user_can_read_financials(). */
+export const PNL_VIEW_ROLES: readonly Role[] = ['owner', 'manager', 'super_admin']
