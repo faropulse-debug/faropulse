@@ -21,7 +21,8 @@ export async function GET() {
       signal: AbortSignal.timeout(5_000),
     })
     if (res.ok) {
-      return NextResponse.json({ status: 'ok' })
+      // La versión publicada: el control diario comprueba que sea la de main.
+      return NextResponse.json({ status: 'ok', version: process.env.VERCEL_GIT_COMMIT_SHA ?? null })
     }
     // 401/403 → key present but rejected by Supabase
     console.error(`[health] Supabase rejected request: HTTP ${res.status}`)
