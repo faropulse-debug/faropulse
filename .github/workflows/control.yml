@@ -1,6 +1,6 @@
 name: Control diario
 
-# RB-6 · Compara PROD con main: migraciones, estructura, permisos y salud de la app. Solo lee,
+# RB-6 · Compara PROD con lo publicado (main, o la rama produccion cuando publica RB-7): migraciones, estructura, permisos y salud de la app. Solo lee,
 # con el usuario del respaldo. Desde una rama ensayo/* mira STG.
 on:
   schedule:
@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Con RB-7 activo, main puede tener cambios que todavía no se publicaron.
+          ref: ${{ github.ref == 'refs/heads/main' && vars.PUBLICACION_ACTIVA == 'si' && 'produccion' || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -36,15 +38,16 @@ jobs:
           rm -f supabase/seed.sql
           npx supabase start > "$RUNNER_TEMP/supabase.log" 2>&1 || { echo "::error::No se pudo armar la base con las migraciones"; exit 1; }
       # Una versión anterior también responde "ok": tiene que ser la de este commit.
-      - name: La app publicada es la de main
+      - name: La app publicada es la esperada
         if: github.ref == 'refs/heads/main'
         run: |
+          SHA=$(git rev-parse HEAD)
           for _ in $(seq 12); do
             curl -fsS -m 15 https://faropulse.vercel.app/api/health > "$RUNNER_TEMP/salud.json" || true
-            jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .version == $sha' "$RUNNER_TEMP/salud.json" > /dev/null 2>&1 && { echo "La app responde y es la de main"; exit 0; }
+            jq -e --arg sha "$SHA" '.status == "ok" and .version == $sha' "$RUNNER_TEMP/salud.json" > /dev/null 2>&1 && { echo "La app responde y es la publicada"; exit 0; }
             sleep 15
           done
-          echo "::error::La app no responde o no es la versión de main"; exit 1
+          echo "::error::La app no responde o no es la versión publicada"; exit 1
       # Aunque falle la app se compara la base, pero las claves salen solo si lo anterior está listo.
       - name: Traer las diferencias conocidas
         id: conocidas
