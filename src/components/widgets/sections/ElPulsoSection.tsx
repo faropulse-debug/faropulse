@@ -154,7 +154,7 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
   return (
     <div style={{ marginBottom: '52px' }}>
       <SectionLabel action={
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
           <PeriodoSelector value={periodo} onChange={setPeriodo} />
           <span style={{
             fontFamily: 'var(--font-dm-mono)', fontSize: '11px',

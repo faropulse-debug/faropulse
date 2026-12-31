@@ -81,3 +81,54 @@ describe('RB-1 · en pantalla', () => {
     expect(await render(<PESemanalChart salesData={WEEKS.slice(0, 2)} financialData={NOV} />)).not.toContain('Falta')
   })
 })
+
+/** Margen 10 %: mínimo 500 y operativo 1.000 por mes, sin ideal. */
+const FINO  = pnl('2026-11', { VENTAS_NOCHE: 1200, TOTAL_COSTOS: 1080, TOTAL_GASTOS: 100, SUELDOS_CARGAS: 40, ALQUILER: 10 })
+const conMargen = (costos: number) => pnl('2026-11', { VENTAS_NOCHE: 1200, TOTAL_COSTOS: costos, TOTAL_GASTOS: 100, SUELDOS_CARGAS: 50 })
+const SIN_IDEAL = 'Con este margen no se llega al 15% de rentabilidad, aunque vendas más'
+const NO_CUBRE  = 'Con este margen, vender más no alcanza para cubrir los gastos'
+
+describe('Margen que no alcanza · nunca es "sobre el ideal"', () => {
+  it('hasta 15 %: no hay ideal, y el resto se compara igual', () => {
+    expect(transformPEData(FINO)[0]).toMatchObject({ peIdeal: null, status: 'operativo' })
+    expect(transformPESemanal([{ ...WEEKS[0], ventas: 9999 }, { ...WEEKS[1], ventas: 130 }], FINO).map(p => [p.status, p.peIdeal]))
+      .toEqual([['operativo', null], ['minimo', null]])
+    expect(transformPEDiario([DAYS[0]], FINO, '2026-11')[0]).toMatchObject({ peIdeal: null, status: 'operativo' })
+  })
+  it('justo 15 % no llega; apenas más, sí', () => {
+    // 0,15 exacto y con el error de redondeo de los decimales (0,7 − 0,55).
+    expect(transformPEData(conMargen(1020))[0].peIdeal).toBeNull()
+    expect(transformPEData(pnl('2026-11', { VENTAS_NOCHE: 0.7, TOTAL_COSTOS: 0.595, TOTAL_GASTOS: 1 }))[0].peIdeal).toBeNull()
+    expect(transformPEData(conMargen(1019))[0].peIdeal).toBeGreaterThan(0)
+  })
+  it.each([[1200, 'cero'], [1500, 'negativo']])('con costos de %i (margen %s) ninguna venta alcanza', costos => {
+    const none = { peMinimo: null, peOperativo: null, peIdeal: null, status: 'bajo' }
+    expect(transformPEData(conMargen(costos))[0]).toMatchObject(none)
+    expect(transformPESemanal([{ ...WEEKS[0], ventas: 99999 }], conMargen(costos))[0]).toMatchObject(none)
+    expect(transformPEDiario([DAYS[0]], conMargen(costos), '2026-11')[0]).toMatchObject(none)
+  })
+
+  let root: Root, container: HTMLElement
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    container = document.body.appendChild(document.createElement('div'))
+    root = createRoot(container)
+  })
+  afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals() })
+
+  const NOV_DAYS = [DAYS[0]], NOV_WEEKS = WEEKS.slice(0, 2)
+  it.each([
+    ['mensual', (d: typeof NOV) => <PEEvolutivoChart data={d} />],
+    ['semanal', (d: typeof NOV) => <PESemanalChart salesData={NOV_WEEKS} financialData={d} />],
+    ['diario',  (d: typeof NOV) => <PEDiarioChart salesData={NOV_DAYS} financialData={d} />],
+  ])('%s: lo dice en pantalla y no lo cuenta sobre el ideal', async (_, chart) => {
+    await act(async () => root.render(chart(FINO)))
+    expect(container.textContent).toContain(`Nov 26: ${SIN_IDEAL}.`)
+    expect(container.textContent).toContain('Sobre PE Ideal (15% rent.)00%')
+    await act(async () => root.render(chart(conMargen(1500))))
+    expect(container.textContent).toContain(`Nov 26: ${NO_CUBRE}.`)
+    expect(container.textContent).toContain('Sobre PE Ideal (15% rent.)00%')
+    await act(async () => root.render(chart(NOV)))
+    expect(container.textContent).not.toContain('Con este margen')
+  })
+})
