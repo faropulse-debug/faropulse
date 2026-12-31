@@ -1,46 +1,52 @@
 #!/usr/bin/env bash
-# RB-4 · Respaldo cifrado de la base, con una restauración de prueba en cada corrida.
-#   1. Copia public, auth y supabase_migrations, y saca una huella de cada tabla.
+# RB-4 · Respaldo cifrado de la base, con una recuperación de prueba en cada corrida.
+#   1. Copia public, auth y supabase_migrations, y saca una huella de los datos y la estructura.
 #   2. Cifra el archivo y borra la copia sin cifrar.
-#   3. Descifra el archivo cifrado, lo restaura en una base vacía y compara las huellas.
+#   3. Descifra el archivo cifrado y lo recupera con restaurar.sh, el mismo de una emergencia,
+#      en una base vacía de Supabase. Compara las huellas.
 #   4. Solo si coinciden, lo guarda en el repo privado y borra los que ya no hacen falta.
 # El repo es público y sus logs también: acá no se imprimen datos, cantidades ni claves.
 set -euo pipefail
 : "${DESTINO:?}" "${RESPALDO_DB_HOST:?}" "${RESPALDO_DB_USUARIO:?}" "${RESPALDO_DB_CLAVE:?}" "${RESPALDO_CIFRADO:?}" "${RESPALDO_LLAVE:?}"
 REPO_RESPALDOS=git@github.com:faropulse-debug/faropulse-respaldos.git
-# Fija por contenido: con ella pasan los datos sin cifrar.
-IMAGEN=postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
 AQUI=$(cd "$(dirname "$0")" && pwd)
+source "$AQUI/imagen.sh"
 
 umask 077
 T=$(mktemp -d); mkdir "$T/datos"; chmod 777 "$T/datos"
 trap 'docker rm -f faro-restauracion >/dev/null 2>&1 || true; sudo rm -rf "$T"' EXIT
 paso() { echo "── $*"; }
+# Del error se muestra solo el código: el texto puede traer datos.
+falla() { echo "::error::$1"; grep -oE '(ERROR|error|FATAL): +[0-9A-Z]{5}\b' "$T/error" | sort -u | head -3; exit 1; }
 
-docker run -d --name faro-restauracion -e POSTGRES_HOST_AUTH_METHOD=trust -v "$T/datos:/datos" -v "$AQUI:/respaldo:ro" "$IMAGEN" >/dev/null
+docker run -d --name faro-restauracion -e POSTGRES_PASSWORD=prueba -v "$T/datos:/datos" -v "$AQUI:/respaldo:ro" "$IMAGEN" >/dev/null
 en_origen() { docker exec -e PGPASSWORD="$RESPALDO_DB_CLAVE" -e PGSSLMODE=require -e PGHOST="$RESPALDO_DB_HOST" -e PGPORT=5432 -e PGUSER="$RESPALDO_DB_USUARIO" -e PGDATABASE=postgres faro-restauracion "$@"; }
-en_prueba() { docker exec faro-restauracion "$@"; }
+en_prueba() { docker exec -e PGPASSWORD=prueba -e PGHOST=127.0.0.1 -e PGDATABASE=postgres -e PGUSER="$1" faro-restauracion "${@:2}"; }
 
 paso "Copiar"
-en_origen psql -qX -v ON_ERROR_STOP=1 -f /respaldo/copiar.sql >/dev/null 2>"$T/error" || { echo "::error::No se pudo copiar la base"; grep -oE 'ERROR:  [a-z ]+' "$T/error" | head -3; exit 1; }
-en_prueba test -s /datos/copia.dump
-en_prueba test -s /datos/origen.txt
+en_origen psql -qX -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate -f /respaldo/copiar.sql >/dev/null 2>"$T/error" || falla "No se pudo copiar la base"
+for f in copia.dump despues.sql origen.txt; do en_prueba postgres test -s "/datos/$f"; done
 
 paso "Cifrar"
 sudo chown -R "$(id -u)" "$T/datos"
-gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 -o "$T/copia.gpg" "$T/datos/copia.dump" 3<<<"$RESPALDO_CIFRADO"
-rm "$T/datos/copia.dump"
+tar -C "$T/datos" -cf "$T/copia.tar" copia.dump despues.sql
+gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 -o "$T/copia.gpg" "$T/copia.tar" 3<<<"$RESPALDO_CIFRADO"
+rm "$T/copia.tar" "$T/datos/copia.dump" "$T/datos/despues.sql"
 
-paso "Descifrar y restaurar en una base vacía"
-gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt -o "$T/datos/copia.dump" "$T/copia.gpg" 3<<<"$RESPALDO_CIFRADO"
-chmod 644 "$T/datos/copia.dump" "$T/datos/origen.txt"
-for _ in $(seq 30); do en_prueba pg_isready -qh 127.0.0.1 -U postgres && break; sleep 1; done
-{ en_prueba psql -qX -U postgres -v ON_ERROR_STOP=1 -f /respaldo/preparar-prueba.sql &&
-  en_prueba pg_restore -U postgres -d postgres --no-owner --no-acl --exit-on-error /datos/copia.dump &&
-  en_prueba psql -qX -U postgres -v ON_ERROR_STOP=1 -f /respaldo/huella-prueba.sql; } >/dev/null 2>"$T/error" ||
-  { echo "::error::La copia no se pudo restaurar"; grep -oE 'error: .{0,160}' "$T/error" | head -3; exit 1; }
-en_prueba cmp -s /datos/origen.txt /datos/restaurada.txt || { echo "::error::Lo restaurado no es igual al original"; exit 1; }
-echo "Todas las tablas restauradas son iguales al original."
+paso "Descifrar y recuperar en una base vacía"
+gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$T/copia.gpg" 3<<<"$RESPALDO_CIFRADO" | tar -C "$T/datos" -x
+chmod 644 "$T/datos"/*
+# La base arranca, se reinicia y recién ahí queda lista.
+for _ in $(seq 60); do en_prueba supabase_admin psql -qXAtc 'SELECT 1' >/dev/null 2>&1 && sleep 2 && en_prueba supabase_admin psql -qXAtc 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+en_prueba supabase_admin bash /respaldo/preparar-prueba.sh >/dev/null 2>"$T/error" || falla "No se pudo preparar la base de prueba"
+en_prueba postgres bash /respaldo/restaurar.sh /datos >/dev/null 2>"$T/error" || falla "La copia no se pudo recuperar"
+en_prueba supabase_admin psql -qX -v ON_ERROR_STOP=1 -f /respaldo/huella-prueba.sql >/dev/null 2>"$T/error" || falla "No se pudo comparar"
+if ! en_prueba postgres cmp -s /datos/origen.txt /datos/restaurada.txt; then
+  echo "::error::Lo recuperado no es igual al original en:"
+  en_prueba postgres diff /datos/origen.txt /datos/restaurada.txt | grep -oE '^[<>] [^|]+' | cut -c3- | sort -u
+  exit 1
+fi
+echo "Lo recuperado es igual al original: datos, estructura y permisos."
 
 paso "Guardar"
 mkdir -m 700 "$T/ssh"; printf '%s\n' "$RESPALDO_LLAVE" > "$T/ssh/llave"
@@ -50,7 +56,7 @@ RAMA="$DESTINO/$(date -u +%Y-%m-%dT%H%M%SZ)"
 git init -q "$T/repo"; cd "$T/repo"
 split -b 90M -d "$T/copia.gpg" copia.gpg.
 sha256sum copia.gpg.* > SHA256SUMS
-cp "$AQUI/COMO-RESTAURAR.md" .
+cp "$AQUI/COMO-RESTAURAR.md" "$AQUI/restaurar.sh" "$AQUI/imagen.sh" .
 git add -A
 git -c user.name=faro-respaldo -c user.email=respaldo@faropulse.invalid commit -qm "$RAMA"
 git push -q "$REPO_RESPALDOS" "HEAD:refs/heads/$RAMA"

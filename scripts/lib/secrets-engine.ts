@@ -21,7 +21,9 @@ export const BUILTIN_GITHUB_SECRETS: ReadonlySet<string> = new Set([
  * Los de un environment (respaldo de PROD) no se ven desde acá, y así tiene que ser. El
  * script que los usa frena si falta alguno.
  */
-const ENVIRONMENT_SECRET = /^RESPALDO_/
+const ENVIRONMENT_SECRETS: ReadonlySet<string> = new Set([
+  'RESPALDO_DB_HOST', 'RESPALDO_DB_USUARIO', 'RESPALDO_DB_CLAVE', 'RESPALDO_CIFRADO', 'RESPALDO_LLAVE',
+])
 
 /**
  * Extrae todos los nombres de secrets referenciados en un string de workflow YAML.
@@ -38,7 +40,7 @@ export function extractReferencedSecrets(workflowYaml: string): string[] {
   let match: RegExpExecArray | null
   while ((match = regex.exec(workflowYaml)) !== null) {
     const name = match[1] || match[2]
-    if (name && !BUILTIN_GITHUB_SECRETS.has(name) && !ENVIRONMENT_SECRET.test(name)) {
+    if (name && !BUILTIN_GITHUB_SECRETS.has(name) && !ENVIRONMENT_SECRETS.has(name)) {
       found.add(name)
     }
   }
