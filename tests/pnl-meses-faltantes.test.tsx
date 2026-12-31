@@ -37,15 +37,16 @@ describe('PD-2 · meses cerrados sin P&L', () => {
 })
 
 describe('PD-2 · el aviso al lado del resultado', () => {
+  let ventas: string[], failed: boolean
   const text = async (...periodos: string[]) => {
-    ctx = { data: { financialResults: periodos.map(p => fila(p)), financialResultsFailed: false, ventasMensuales: [] }, isLoading: false }
+    ctx = { data: { financialResults: periodos.map(p => fila(p)), financialResultsFailed: failed, ventasMensuales: ventas.map(mes => ({ mes })) }, isLoading: false }
     const box = document.createElement('div'), r = createRoot(box)
     await act(async () => r.render(<ResultadoPnL />))
     const shown = box.textContent
     await act(async () => r.unmount())
     return shown
   }
-  beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers({ toFake: ['Date'], now: dia('2026-12-15T12:00:00Z') }) })
+  beforeEach(() => { ventas = []; failed = false; vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers({ toFake: ['Date'], now: dia('2026-12-15T12:00:00Z') }) })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
   it('nombra los meses', async () => {
@@ -54,6 +55,14 @@ describe('PD-2 · el aviso al lado del resultado', () => {
   })
   it('agrupa los seguidos sin perder ningún hueco', async () => {
     expect(await text('2026-01', '2026-03', '2026-10')).toContain('Falta cargar el P&L de febrero de 2026, abril de 2026 a septiembre de 2026 y noviembre de 2026.')
+  })
+  it('sin ningún P&L, nombra los meses con ventas', async () => {
+    ventas = ['2026-09', '2026-11']
+    expect(await text()).toBe('Falta cargar el P&L. Sin él no se sabe si el local ganó plata.Falta cargar el P&L de septiembre de 2026 a noviembre de 2026.')
+  })
+  it('si no se pudo leer el P&L, no reclama ningún mes', async () => {
+    ventas = ['2026-09']; failed = true
+    expect(await text()).toBe('No pudimos leer el P&L. Recargá la página para volver a intentar.')
   })
   it('al día no avisa nada', async () => {
     expect(await text('2026-11')).not.toContain('Falta')

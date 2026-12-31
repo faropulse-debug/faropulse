@@ -42,9 +42,6 @@ export function ResultadoPnL() {
               : `En ${monthName(last.periodo)} el local ${amount > 0 ? 'ganó' : 'perdió'} ${shown}.`}
           </p>
           <p className="m-0 mt-1 text-xs text-white/50">Según el último P&L cargado.</p>
-          {missing.length > 0 && (
-            <p className="m-0 mt-2 text-sm font-semibold" style={{ color: '#f5820a' }}>{missingText(missing)}</p>
-          )}
         </>
       ) : (
         <p className="m-0 text-sm text-white/80">
@@ -52,6 +49,9 @@ export function ResultadoPnL() {
             ? 'No pudimos leer el P&L. Recargá la página para volver a intentar.'
             : 'Falta cargar el P&L. Sin él no se sabe si el local ganó plata.'}
         </p>
+      )}
+      {!data.financialResultsFailed && missing.length > 0 && (
+        <p className="m-0 mt-2 text-sm font-semibold" style={{ color: '#f5820a' }}>{missingText(missing)}</p>
       )}
     </div>
   )
