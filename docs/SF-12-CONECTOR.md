@@ -16,7 +16,7 @@ Estados de una carga: `recibida → sin_configurar | procesando → lista → gu
 
 ## Quién hace qué
 
-- **El dueño** sube archivos, ve la vista previa y guarda. Son los `WRITE_ROLES` de hoy: este diseño no le da a nadie un permiso que no tenga.
+- **El dueño** sube archivos, ve la vista previa y guarda. Son los `WRITE_ROLES` de hoy (`owner` y el heredado `super_admin`): este diseño no le da a nadie un permiso que no tenga.
 - **El administrador de plataforma** confirma la configuración desde `/plataforma`. Para ver los ejemplos de las columnas necesita una sesión de soporte abierta para ese cliente, con motivo y visible para el dueño (SF-7). Confirma la configuración; no guarda ventas.
 - **El local sale de la sesión**: `requireMembership()` lo valida y el servidor crea la carga. Los pasos siguientes usan el local de esa carga, nunca uno que mande el navegador o el archivo. Si el archivo trae una columna de sucursal con más de un valor, frena.
 
@@ -70,16 +70,17 @@ La vista previa muestra rango de fechas, tickets, ventas, devoluciones, descuent
 
 **Contra el origen:** quien carga escribe el total y la cantidad de tickets que muestra su caja. Si no coinciden al centavo, no se puede guardar. También se comparan entre sí ventas, ítems y pagos por ticket, y las diferencias se listan y se aceptan a propósito.
 
-**Ítems o pagos sin su venta.** Se pueden cargar antes que las ventas, como hoy. Se guardan con su identidad y quedan unidos cuando llega la venta, en cualquier orden. Mientras tanto la vista previa dice cuántos hay, y los tableros que necesitan las dos cosas dicen que faltan cargar las ventas.
+**Ítems o pagos sin su venta.** Se pueden cargar antes que las ventas, como hoy. Se guardan con su identidad y quedan unidos cuando llega la venta, en cualquier orden. Para eso, el archivo de ítems y el de pagos tienen que traer las mismas columnas que identifican al ticket en el de ventas: si falta alguna, la configuración no se puede confirmar. Mientras tanto la vista previa dice cuántos hay, y los tableros que necesitan las dos cosas dicen que faltan cargar las ventas.
 
 **Todo o nada:** las filas ya están en `import_rows`. `commit_import(carga)` las pasa en una sola transacción, con candado por local, y registra el evento en la misma. Solo guarda si la vista previa es de esa carga, esa configuración y los datos actuales; si algo cambió, hay que verla de nuevo. El tiempo con 200.000 filas se mide en STG antes de fijar el límite.
 
 **Volver a cargar no duplica:**
 
-- **Identidad y contenido son dos cosas.** `sale_key` es la identidad: local + origen + clave confirmada, sin importes ni nada que se pueda corregir. `ticket_hash` sigue siendo la huella del contenido. Misma identidad y mismo contenido: no hace nada. Misma identidad y otro contenido: reemplaza la venta con sus ítems y pagos.
+- **Identidad y contenido son dos cosas.** `sale_key` es la identidad: local + origen + clave confirmada, sin importes ni nada que se pueda corregir. El contenido se compara campo por campo con lo guardado, no por la huella: `ticket_hash` no incluye, por ejemplo, el canal. Si todo es igual, no hace nada; si algo cambió, reemplaza.
+- **Se reemplaza solo lo que vino.** Una carga de ventas cambia ventas. Los ítems y los pagos de ese ticket quedan como estaban hasta que se cargue su archivo. La única excepción es la anulación.
 - **La identidad de un origen no cambia.** Una versión nueva de la configuración no puede modificar qué identifica a un ticket. Si estaba mal elegida, hay que dar de alta otro origen, y rige la regla de dos orígenes de más abajo.
 - **Una anulación explícita saca la venta.** Si el origen informa como anulado un ticket ya guardado, al guardar se quita con sus ítems y pagos. La vista previa muestra cuáles y cuánto restan.
-- Los ítems y pagos de un ticket se reemplazan en conjunto, así dos cafés iguales no se confunden con un duplicado.
+- Cuando llegan ítems de un ticket, reemplazan a todos los ítems de ese ticket, y lo mismo los pagos: así dos cafés iguales no se confunden con un duplicado.
 - **Una ausencia no es una anulación.** Un ticket que estaba y no viene en el archivo nuevo no se borra: se avisa.
 - Si esos días ya tienen ventas de **otro origen**, frena: sumarlas contaría dos veces.
 
@@ -122,7 +123,8 @@ interface FaroPayment { saleKey: string; line: number; method: string; amountCen
 | `sales_documents.fecha_caja` | `businessDay`. Es la fecha de los tableros |
 | `total` | Negativo en devoluciones: así las resta `documento_peso()` |
 | `descuento` | **Porcentaje**, no importe: `documento_bruto()` lo usa así. Se calcula desde `discountCents` |
-| `precio_unitario` | `listCents`. `documento_bruto()` arma el bruto con esta columna. Si la caja solo trae el precio ya descontado, queda vacío en todas las líneas del ticket y el bruto sale del descuento de la venta |
+| `descuento_importe`, nueva | `discountCents`. Con un 100 % de descuento, el porcentaje no alcanza para saber cuánto valía. Vacía en Maxirest |
+| `precio_unitario` | `listCents`. `documento_bruto()` arma el bruto con esta columna. Si la caja solo trae el precio ya descontado, queda vacío en todas las líneas del ticket y el bruto sale de `total` + `descuento_importe` |
 | `tipo_zona` | El canal ya traducido |
 | `comensales` | Vacío si la caja no lo trae |
 
@@ -131,7 +133,8 @@ Se agregan `load_id`, `source` y `sale_key` a `sales_documents` y `sales_items`,
 **Funciones de los tableros que cambian**, en la misma entrega que las columnas:
 
 - Las que unen ventas con ítems lo hacen hoy por número y fecha. Pasan a usar `sale_key`, y solo si está vacío, el criterio actual. Así, dos puntos de venta con el ticket 42 el mismo día no mezclan sus ítems.
-- `get_ventas_por_familia` deja de redondear la cantidad a entero y separa unidades, kilos y litros. La pantalla nunca los suma juntos.
+- `documento_bruto()` usa, en este orden: los ítems con precio de lista, `total` + `descuento_importe`, y el porcentaje como hoy. Con las filas actuales da lo mismo que ahora, porque la columna nueva está vacía.
+- **Toda función que suma cantidades** separa unidades, kilos y litros y no redondea: hoy son la de familias y la del detalle de descuentos, con sus pantallas y su exportación. Una prueba recorre las funciones que leen `cantidad`, para que no quede ninguna afuera.
 
 ## f) Cada tablero dice qué necesita
 
@@ -141,9 +144,14 @@ Cada widget declara sus datos, por ejemplo `['ventas', 'comensales']`. Una sola 
 
 Usa los mismos pasos con una configuración fija que llama a sus lectores actuales, y conserva sus huellas de contenido y su límite de 5 % de filas rechazadas, ahora a la vista. No pide configuración a quien ya lo usa, y los ítems se siguen pudiendo cargar solos.
 
-**Su identidad.** Hoy Maxirest no tiene una: la huella incluye el importe, y un ticket corregido y vuelto a cargar queda dos veces. Se define una `sale_key` con sus columnas de número, fecha de caja, punto de venta y tipo de comprobante, y antes de usarla se comprueba sobre todo el historial que no junte tickets distintos. Si los junta, se agregan columnas hasta que no. Las filas ya guardadas reciben su `sale_key` con esos mismos datos en la migración que la agrega; las que no se puedan identificar sin dudas quedan vacías, y una carga que las toque frena y las muestra.
+**No se le inventa una identidad.** Sus archivos no traen una segura: el de ítems no informa punto de venta ni comprobante, y en STG hay claves de número, fecha, punto de venta y comprobante que se repiten en ventas distintas. Entonces conserva lo de hoy: `sale_key` queda vacía, la huella de contenido decide qué es una misma fila, y ventas e ítems se unen por número y fecha.
 
-**Condición para cambiarlo:** con los mismos archivos, el camino viejo y el nuevo dan las mismas filas, campo por campo, las mismas huellas y los mismos resultados en todas las funciones de los tableros. Hasta entonces sigue el camino actual. Volver a cargar un archivo ya guardado por el camino viejo no cambia nada. La única diferencia buscada es la del ticket corregido, que pasa a reemplazar en vez de duplicar, y tiene su propia prueba.
+Lo que hoy pasa en silencio, ahora se ve. La vista previa compara campo por campo contra lo guardado y frena en dos casos, mostrando los tickets:
+
+- **Posible corrección:** ya hay una venta con ese número, fecha, punto de venta y comprobante, y algún dato distinto. Hoy quedarían las dos, o se perdería el cambio de canal. El dueño elige, ticket por ticket o para todos: reemplaza a la anterior, o son dos ventas.
+- **Ítems ambiguos:** dos ventas comparten número y fecha. Los números quedan como hoy, y la vista previa avisa que el detalle de descuentos de esos tickets puede mezclar ítems.
+
+**Condición para cambiarlo:** con los mismos archivos, el camino viejo y el nuevo dan las mismas filas, campo por campo, las mismas huellas y los mismos resultados en todas las funciones de los tableros. Hasta entonces sigue el camino actual. Volver a cargar un archivo ya guardado por el camino viejo no cambia nada. La única diferencia es la del ticket corregido, solo si el dueño elige reemplazarlo, y tiene su propia prueba. Un canal vacío en Maxirest sigue siendo `APLICACIONES`, como hoy; la vista previa dice cuántos hubo.
 
 ## Sirve para una API
 
