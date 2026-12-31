@@ -7,7 +7,7 @@ import type { InvitationInfo } from '@/lib/invitations'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const TOKEN = 'b'.repeat(64)
-const VIGENTE: InvitationInfo = { estado: 'vigente', cliente: 'Grupo Demo', nombre: 'Ana', tiene_cuenta: false, locales: [{ nombre: 'Centro', rol: 'owner' }, { nombre: 'Norte', rol: 'staff' }] }
+const VIGENTE: InvitationInfo = { estado: 'vigente', cliente: 'Grupo Demo', nombre: 'Ana', locales: [{ nombre: 'Centro', rol: 'owner' }, { nombre: 'Norte', rol: 'staff' }] }
 let root: Root, box: HTMLElement, info: InvitationInfo | null, aceptar: Response, pedidos: [string, unknown][]
 
 const text = () => box.textContent ?? ''
@@ -48,13 +48,12 @@ it('si las claves no son iguales, no manda nada', async () => {
   expect(text()).toContain('no son iguales'); expect(pedidos).toHaveLength(1)
 })
 
-it('a quien ya tiene cuenta le pide su clave de siempre, una vez', async () => {
-  info = { ...VIGENTE, tiene_cuenta: true }
-  aceptar = Response.json({ error: 'Esa no es la clave de tu cuenta.' }, { status: 401 })
+it('si el correo ya tiene cuenta, dice cómo seguir', async () => {
+  aceptar = Response.json({ error: 'Ya tenés una cuenta con ese correo.' }, { status: 401 })
   await abrir()
-  expect(text()).toContain('Ya tenés cuenta'); expect(box.querySelector('#repetir')).toBeNull()
-  await fill('#correo', 'ana@demo.test'); await fill('#clave', 'x'); await enviar()
-  expect(text()).toContain('Esa no es la clave de tu cuenta.')
+  await fill('#correo', 'ana@demo.test'); await fill('#clave', 'otra-clave'); await fill('#repetir', 'otra-clave'); await enviar()
+  expect(text()).toContain('Ya tenés una cuenta con ese correo.')
+  expect(box.querySelector('a[href="/forgot-password"]')).not.toBeNull()
 })
 
 it.each([['usada', 'ya se usó'], ['vencida', 'venció'], ['no_existe', 'no sirve']] as const)('un enlace %s lo dice y no pide clave', async (estado, dice) => {

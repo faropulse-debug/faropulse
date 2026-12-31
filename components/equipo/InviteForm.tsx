@@ -58,7 +58,7 @@ export function InviteForm({ locales, onLink, onChanged }: { locales: TeamOvervi
       {error && <p role="alert" className="mb-4 text-sm text-red-400">{error}</p>}
       <div className="flex gap-3">
         <PrimaryButton type="submit" disabled={sending}>{sending ? 'Creando...' : 'Crear invitación'}</PrimaryButton>
-        <button type="button" disabled={sending} onClick={() => { setOpen(false); setError('') }} className="min-h-11 px-3 text-sm text-gray-300 hover:text-white">Cancelar</button>
+        <button type="button" disabled={sending} onClick={() => { setOpen(false); setError(''); setName(''); setEmail(''); setRoles({}) }} className="min-h-11 px-3 text-sm text-gray-300 hover:text-white">Cancelar</button>
       </div>
     </form>
   )

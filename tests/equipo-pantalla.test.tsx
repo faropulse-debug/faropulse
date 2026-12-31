@@ -5,8 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { TeamOverview } from '@/lib/team'
 
 const rpc = vi.fn()
+let auth: { locationId: string | null; isLoading: boolean; retry: () => void }
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({ rpc }) }))
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ locationId: 'l1' }) }))
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => auth }))
 import EquipoPage from '@/app/dashboard/equipo/page'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -28,6 +29,7 @@ const click = async (label: string) => { await act(async () => { [...box.querySe
 const links = () => [...box.querySelectorAll<HTMLInputElement>('[aria-label="Enlace de invitación"]')].map(i => i.value.split('#')[1])
 
 beforeEach(async () => {
+  auth = { locationId: 'l1', isLoading: false, retry: vi.fn() }
   answers = { team_overview: { data: TEAM, error: null } }
   rpc.mockReset().mockImplementation(async (name: string) => answers[name])
   box = document.body.appendChild(document.createElement('div')); root = createRoot(box)
@@ -78,4 +80,17 @@ it('si no carga, lo dice y deja reintentar', async () => {
   expect(text()).toContain('No se pudo cargar tu equipo.')
   answers.team_overview = { data: TEAM, error: null }
   await click('Reintentar'); expect(text()).toContain('Grupo Demo')
+})
+
+it('sin sesión confirmada, ofrece reintentar en vez de quedar cargando', async () => {
+  auth = { locationId: null, isLoading: false, retry: vi.fn() }
+  await act(async () => root.unmount()); root = createRoot(box)
+  await act(async () => root.render(<EquipoPage />)); await settle()
+  await click('Reintentar'); expect(auth.retry).toHaveBeenCalled()
+})
+
+it('cancelar una invitación a medio escribir no deja roles elegidos', async () => {
+  await click('Invitar a una persona'); await set('#rol-l1', 'manager'); await click('Cancelar')
+  await click('Invitar a una persona')
+  expect(box.querySelector<HTMLSelectElement>('#rol-l1')!.value).toBe('')
 })

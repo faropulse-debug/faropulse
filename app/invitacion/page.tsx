@@ -66,11 +66,10 @@ function Accept({ token, info, onDone }: { token: string; info: Extract<Invitati
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
-  const isNew = !info.tiene_cuenta
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (isNew && password !== repeat) { setError('Las dos claves no son iguales.'); return }
+    if (password !== repeat) { setError('Las dos claves no son iguales.'); return }
     setSending(true)
     setError('')
     try {
@@ -92,14 +91,13 @@ function Accept({ token, info, onDone }: { token: string; info: Extract<Invitati
       </ul>
       <label htmlFor="correo" className="mb-1.5 block text-sm text-gray-300">Tu correo</label>
       <input id="correo" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} className={`${inputClass} mb-4`} />
-      <label htmlFor="clave" className="mb-1.5 block text-sm text-gray-300">{isNew ? `Elegí tu clave, de al menos ${MIN_PASSWORD} caracteres` : 'Ya tenés cuenta. Escribí tu clave de siempre'}</label>
-      <input id="clave" type="password" required minLength={isNew ? MIN_PASSWORD : undefined} autoComplete={isNew ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} className={`${inputClass} mb-4`} />
-      {isNew && <>
-        <label htmlFor="repetir" className="mb-1.5 block text-sm text-gray-300">Repetila</label>
-        <input id="repetir" type="password" required autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} className={`${inputClass} mb-4`} />
-      </>}
+      <label htmlFor="clave" className="mb-1.5 block text-sm text-gray-300">{`Elegí tu clave, de al menos ${MIN_PASSWORD} caracteres. Si ya usás FaroPulse, escribí la de siempre`}</label>
+      <input id="clave" type="password" required autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} className={`${inputClass} mb-4`} />
+      <label htmlFor="repetir" className="mb-1.5 block text-sm text-gray-300">Repetila</label>
+      <input id="repetir" type="password" required autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} className={`${inputClass} mb-4`} />
       {error && <p role="alert" className="mb-4 text-sm text-red-400">{error}</p>}
       <PrimaryButton type="submit" disabled={sending} className="w-full">{sending ? 'Un momento...' : 'Aceptar invitación'}</PrimaryButton>
+      <a href="/forgot-password" target="_blank" rel="noopener" className="mt-3 inline-flex min-h-11 items-center text-sm text-gray-300 underline hover:text-white">Ya tengo cuenta y no recuerdo mi clave</a>
     </form>
   )
 }

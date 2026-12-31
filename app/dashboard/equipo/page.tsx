@@ -13,13 +13,14 @@ import type { Access, TeamOverview } from '@/lib/team'
 
 /** SF-2 · Quién entra a los locales de los que esta persona es dueña. La base decide qué ve y qué puede. */
 export default function EquipoPage() {
-  const { locationId } = useAuth()
+  const { locationId, isLoading, retry } = useAuth()
   return (
     <main className="min-h-[100dvh] px-4 py-8 sm:px-8" style={{ background: 'var(--color-bg-primary)' }}>
       <div className="mx-auto max-w-3xl">
         <NextLink href="/role-select" className="inline-flex min-h-11 items-center text-sm text-gray-300 hover:text-white">← Volver</NextLink>
         <h1 className="mb-6 mt-2 text-xl font-semibold" style={{ fontFamily: 'var(--font-display)' }}>Equipo</h1>
-        {locationId ? <Team key={locationId} locationId={locationId} /> : <Loading />}
+        {locationId ? <Team key={locationId} locationId={locationId} />
+          : isLoading ? <Loading /> : <LoadError onRetry={retry}>No pudimos confirmar tu sesión.</LoadError>}
       </div>
     </main>
   )

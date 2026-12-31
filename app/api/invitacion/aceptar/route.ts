@@ -36,12 +36,14 @@ export async function POST(req: NextRequest) {
     const db = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth })
     const signIn = await db.auth.signInWithPassword({ email: info.correo, password })
     if (signIn.error) {
-      if (signIn.error.code === 'invalid_credentials') return answer(401, 'Esa no es la clave de tu cuenta.')
+      if (signIn.error.code === 'invalid_credentials') return answer(401, 'Ya tenés una cuenta con ese correo. Escribí tu clave de siempre, o recuperala y volvé a abrir este enlace.')
       console.error('[invitacion/aceptar] ingreso', signIn.error.code)
       return answer(503, FAILED)
     }
     userId = signIn.data.user.id
-    await db.auth.signOut({ scope: 'local' }).catch(() => {})
+    // Cierra todas las sesiones de la cuenta: quien haya entrado antes en otro lado no llega al acceso nuevo.
+    const { error: open } = await db.auth.signOut({ scope: 'global' })
+    if (open) { console.error('[invitacion/aceptar] sesiones', open.code); return answer(503, FAILED) }
   } else {
     if (password.length < MIN_PASSWORD) return answer(400, `La clave necesita al menos ${MIN_PASSWORD} caracteres.`)
     const created = await svc.auth.admin.createUser({ email: info.correo, password, email_confirm: true })
@@ -63,6 +65,7 @@ export async function POST(req: NextRequest) {
       const { error: left } = await svc.auth.admin.deleteUser(userId)
       if (left) console.error('[invitacion/aceptar] quedó la cuenta', left.code)
     }
+    if (accepted.error.code === 'FR409') return answer(409, accepted.error.message)
     if (accepted.error.code === 'P0001') return answer(410, GONE)
     console.error('[invitacion/aceptar] acceso', accepted.error.code)
     return answer(503, FAILED)

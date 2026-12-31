@@ -48,7 +48,10 @@ export function PendingInvitation({ row, access, onLink, onChanged }: { row: Tea
         <form onSubmit={renew} className="mt-2 max-w-md">
           <label htmlFor={`correo-${row.id}`} className="mb-1.5 block text-gray-300">Correo</label>
           <input id={`correo-${row.id}`} type="email" required value={email} onChange={e => setEmail(e.target.value)} className={`${inputClass} mb-3`} />
-          <PrimaryButton type="submit" disabled={sending}>{sending ? 'Generando...' : 'Generar enlace'}</PrimaryButton>
+          <div className="flex gap-3">
+            <PrimaryButton type="submit" disabled={sending}>{sending ? 'Generando...' : 'Generar enlace'}</PrimaryButton>
+            <button type="button" disabled={sending} onClick={() => { setOpen(false); setEmail(row.correo); setError('') }} className="min-h-11 px-3 text-gray-300 hover:text-white">Volver</button>
+          </div>
           <p className="mt-2 text-gray-400">El enlace anterior deja de servir.</p>
         </form>
       )}

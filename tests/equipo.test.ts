@@ -118,11 +118,31 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-2 · el dueño 
     expect(await aceptar(token, correo('tres'))).toMatchObject({ status: 410 })
     expect((await svc.from('profiles').select('id').eq('email', correo('tres'))).data).toEqual([])
 
+    // Aunque vuelva a ser dueño, el enlace viejo sigue muerto.
+    must(await poner(true))
+    expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'vencida' })
+    expect(await aceptar(token, correo('tres'))).toMatchObject({ status: 410 })
+
     // Otro dueño del mismo local la puede renovar a su nombre.
     const { id } = (await equipo()).pendientes[0]
     const nuevo = must(await db.duena.rpc('team_renew_invitation', { p_invitation_id: id, p_email: correo('tres') })) as string
     expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'no_existe' })
     expect(await aceptar(nuevo, correo('tres'))).toMatchObject({ status: 200 })
-    must(await poner(true))
+  }, 30_000)
+  it('no confirma un rol que no dio: avisa antes, o al aceptar', async () => {
+    const uno = must(await invitar(db.duena, correo('cuatro'), [[local.norte, 'staff']])) as string
+    expect((await invitar(db.duena, correo('cuatro'), [[local.norte, 'manager']])).error?.message).toContain('ya tiene una invitación pendiente para: Norte')
+    // El socio invita a Centro; mientras tanto, la dueña le da acceso a ese mismo local.
+    const dos = must(await invitar(db.socio, correo('cinco'), [[local.centro, 'manager']])) as string
+    const { data } = await svc.auth.admin.createUser({ email: correo('cinco'), password: CLAVE, email_confirm: true })
+    must(await svc.from('memberships').insert({ user_id: data.user!.id, org_id: orgs[0], location_id: local.centro, role: 'staff', is_active: true }))
+    expect(await aceptar(dos, correo('cinco'))).toEqual({ status: 409, body: { error: 'Ya tenés acceso a: Centro. Pedile a quien te invitó que haga el cambio.' } })
+    expect((await llamar(verInvitacion, { token: dos })).body.estado).toBe('vigente')
+    expect(await aceptar(uno, correo('cuatro'))).toMatchObject({ status: 200 })
+
+    // Corregir el correo por el de alguien que ya está tampoco pasa.
+    must(await invitar(db.duena, correo('seis'), [[local.norte, 'manager']]))
+    const { id } = (await equipo()).pendientes.find(p => p.correo === correo('seis'))!
+    expect((await db.duena.rpc('team_renew_invitation', { p_invitation_id: id, p_email: correo('cuatro') })).error?.message).toBe('Esa persona ya tiene acceso a: Norte.')
   }, 30_000)
 })

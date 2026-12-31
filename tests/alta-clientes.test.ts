@@ -86,7 +86,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de cl
     const { data: token, error } = await crear('Grupo', ['Centro', 'Norte'], correo('ana').toUpperCase())
     expect(error).toBeNull()
     expect((await llamar(verInvitacion, { token })).body).toEqual({
-      estado: 'vigente', cliente: `Grupo ${marca}`, nombre: 'Ana Demo', tiene_cuenta: false,
+      estado: 'vigente', cliente: `Grupo ${marca}`, nombre: 'Ana Demo',
       locales: [{ nombre: 'Centro', rol: 'owner' }, { nombre: 'Norte', rol: 'owner' }],
     })
     expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: 'corta' })).toMatchObject({ status: 400 })
@@ -112,9 +112,14 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de cl
 
   it('una cuenta que ya existe entra solo con su clave, y suma el cliente nuevo', async () => {
     const { data: token } = await crear('Segundo', ['Sur'], correo('ana'))
-    expect((await llamar(verInvitacion, { token })).body.tiene_cuenta).toBe(true)
+    // Ni el correo ni si ya tiene cuenta se le dicen a quien abre el enlace.
+    expect(Object.keys((await llamar(verInvitacion, { token })).body).sort()).toEqual(['cliente', 'estado', 'locales', 'nombre'])
+    const antes = anon('sesion-anterior')
+    expect((await antes.auth.signInWithPassword({ email: correo('ana'), password: CLAVE })).error).toBeNull()
     expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: 'otra-clave-cualquiera' })).toMatchObject({ status: 401 })
     expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: CLAVE })).toMatchObject({ status: 200 })
+    // Una sesión abierta antes en otro lado no se puede renovar.
+    expect((await antes.auth.refreshSession()).error).not.toBeNull()
     const { data } = await svc.from('profiles').select('memberships(role)').eq('email', correo('ana')).single()
     expect(data!.memberships).toHaveLength(3)
   }, 30_000)

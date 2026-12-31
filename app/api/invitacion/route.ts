@@ -14,5 +14,6 @@ export async function POST(req: NextRequest) {
   }
   const info: InvitationRow = { ...(data as InvitationRow | null ?? { estado: 'no_existe' as const }) }
   delete info.correo
+  delete info.tiene_cuenta
   return NextResponse.json(info)
 }

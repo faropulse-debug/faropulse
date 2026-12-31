@@ -3,10 +3,10 @@ import type { Role } from '@/types/auth'
 /** Lo que se le muestra a quien abre el enlace. Solo una invitación vigente trae datos. */
 export type InvitationInfo =
   | { estado: 'usada' | 'vencida' | 'no_existe' }
-  | { estado: 'vigente'; cliente: string; nombre: string; tiene_cuenta: boolean; locales: { nombre: string; rol: Role }[] }
+  | { estado: 'vigente'; cliente: string; nombre: string; locales: { nombre: string; rol: Role }[] }
 
-/** Lo que devuelve invitation_info(). El correo no sale del servidor: quien abre el enlace escribe el suyo. */
-export type InvitationRow = InvitationInfo & { correo?: string }
+/** Lo que devuelve invitation_info(). Ni el correo ni si ya tiene cuenta salen del servidor. */
+export type InvitationRow = InvitationInfo & { correo?: string; tiene_cuenta?: boolean }
 
 export const MIN_PASSWORD = 8
 
