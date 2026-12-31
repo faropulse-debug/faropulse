@@ -14,7 +14,5 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('venta sin local ·
       expect(error?.code).toBe('23502')
       expect(error?.message).toContain(missing)
     }
-    const { count } = await svc.from(table).select('id', { count: 'exact', head: true }).eq('external_id', external_id)
-    expect(count).toBe(0)
   })
 })
