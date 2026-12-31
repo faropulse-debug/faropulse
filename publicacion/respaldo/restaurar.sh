@@ -9,7 +9,8 @@ cd "$1"
 
 # Un proyecto nuevo ya trae el esquema public y las tablas de auth. De auth van los datos y
 # los triggers, que son nuestros: Supabase no pone ninguno ahí.
-lista=$(mktemp)
+lista=$(mktemp); sql=$(mktemp)
+trap 'rm -f "$lista" "$sql"' EXIT
 pg_restore -l copia.dump | grep -v '^;' |
   grep -vE ' (SCHEMA - public|COMMENT - SCHEMA public|ACL - SCHEMA public|DEFAULT ACL .* supabase_admin) ?' |
   awk '!/ auth / || / (TRIGGER|TABLE DATA|SEQUENCE SET) auth /' |
@@ -34,6 +35,7 @@ SQL
   pg_restore --no-owner --use-list="$lista" -f - copia.dump
   echo "SET session_replication_role = origin;"
   cat despues.sql
-} | psql -qX --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY=verbose
-rm "$lista"
+} > "$sql"
+# Recién con el SQL entero escrito se toca la base: si algo de arriba falla, no llega acá.
+psql -qX --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -f "$sql"
 echo "Recuperado."
