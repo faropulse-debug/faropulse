@@ -7,6 +7,8 @@ import * as supabaseLib from '@/lib/supabase'
 
 // Los ; de los vi.mock van: sin ellos vitest 4.1.12 no puede cargar el archivo.
 const push = vi.fn()
+const reloadAt = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/navigate', () => ({ reloadAt }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/role-select', useRouter: () => ({ push }) }));
 vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -61,6 +63,7 @@ describe('/role-select: estados de sesión', () => {
     vi.useFakeTimers()
     localStorage.clear()
     push.mockClear()
+    reloadAt.mockClear()
     profiles = answer(PROFILE)
     memberships = answer(LOCALES)
     getSession = vi.fn(async () => ({ data: { session: SESSION } }))
@@ -159,7 +162,7 @@ describe('/role-select: estados de sesión', () => {
     signOut.mockResolvedValue({ error: { message: 'red' } })
     await click('Salir')
     expect(signOut).toHaveBeenCalledOnce()
-    expect(push).toHaveBeenCalledWith('/login')
+    expect(reloadAt).toHaveBeenCalledExactlyOnceWith('/login')
     expect(sawNoAccess).toBe(false)
   })
 

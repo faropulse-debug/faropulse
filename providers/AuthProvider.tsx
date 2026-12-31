@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { usePathname } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase'
+import { closeSession } from '@/lib/session'
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { logger } from '@/lib/logger'
 import { getUsageUser, setUsageUser, trackSessionError } from '@/lib/usage'
@@ -164,6 +165,7 @@ export interface AuthContextValue {
   /** Resolved org_id of the active membership. Includes DEV fallback in development. */
   orgId:               string | null
   setActiveMembership: (membershipId: string) => void
+  /** Cierra la sesión y recarga en /login. */
   signOut:             () => Promise<void>
   /** Reads the session and the memberships again. Meant for status 'error'. */
   retry:               () => void
@@ -383,7 +385,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearActiveCookies()
     setUsageUser(null)
     try {
-      await getSupabase().auth.signOut()
+      await closeSession()
     } finally {
       userRef.current = null
       setUser(null)

@@ -3,6 +3,8 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { AuthProvider, useAuth, type AuthContextValue } from '@/providers/AuthProvider'
 import * as supabaseLib from '@/lib/supabase'
+
+vi.mock('@/lib/navigate', () => ({ reloadAt: vi.fn() }));
 import type { Membership } from '@/types/auth'
 
 ;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true

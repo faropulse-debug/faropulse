@@ -2,9 +2,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const push = vi.fn(), signOut = vi.fn(async () => {})
+const signOut = vi.fn(async () => {})
 let user: unknown
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user, signOut }) }));
 
 import { DashboardHeader } from '@/components/dashboard/DashboardHeader'
@@ -45,11 +44,8 @@ it('SF-5a · sin nombre de local muestra el de la organización, una sola vez', 
   expect(container.textContent!.match(/Grupo QA/g)).toHaveLength(1)
 })
 
-it.each([['bien', async () => {}], ['mal', async () => { throw new Error('red') }]])(
-  'SF-5a · cerrar sesión termina en el ingreso aunque salga %s', async (_, result) => {
-    signOut.mockImplementationOnce(result)
-    await render(['Norte'])
-    await act(async () => { button().click() })
-    expect(signOut).toHaveBeenCalledOnce()
-    expect(push).toHaveBeenCalledExactlyOnceWith('/login')
-  })
+it('SF-5a · el botón cierra la sesión', async () => {
+  await render(['Norte'])
+  await act(async () => { button().click() })
+  expect(signOut).toHaveBeenCalledOnce()
+})

@@ -24,8 +24,8 @@ falla() {
   exit 1
 }
 
-docker run -d --name faro-restauracion -e POSTGRES_PASSWORD=prueba -v "$T/datos:/datos" -v "$AQUI:/respaldo:ro" "$IMAGEN" >/dev/null
-en_origen() { docker exec -e PGPASSWORD="$RESPALDO_DB_CLAVE" -e PGSSLMODE=require -e PGHOST="$RESPALDO_DB_HOST" -e PGPORT=5432 -e PGUSER="$RESPALDO_DB_USUARIO" -e PGDATABASE=postgres faro-restauracion "$@"; }
+docker run -d --name faro-restauracion -e POSTGRES_PASSWORD=prueba -v "$T/datos:/datos" -v "$AQUI:/respaldo:ro" -v "$AQUI/../supabase-ca-2021.crt:/supabase-ca.crt:ro" "$IMAGEN" >/dev/null
+en_origen() { docker exec -e PGPASSWORD="$RESPALDO_DB_CLAVE" -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/supabase-ca.crt -e PGHOST="$RESPALDO_DB_HOST" -e PGPORT=5432 -e PGUSER="$RESPALDO_DB_USUARIO" -e PGDATABASE=postgres faro-restauracion "$@"; }
 en_prueba() { docker exec -e PGPASSWORD=prueba -e PGHOST=127.0.0.1 -e PGDATABASE=postgres -e PGUSER="$1" faro-restauracion "${@:2}"; }
 
 paso "Copiar"

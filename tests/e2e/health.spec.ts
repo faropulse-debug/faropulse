@@ -6,5 +6,6 @@ test('endpoint de health devuelve 200 y status ok', async ({ request }) => {
   expect(response.status()).toBe(200);
 
   const body = await response.json();
-  expect(body).toEqual({ status: 'ok' });
+  expect(body).toMatchObject({ status: 'ok' });
+  expect(body).toHaveProperty('version');
 });
