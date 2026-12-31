@@ -97,7 +97,7 @@ function Accept({ token, info, onDone }: { token: string; info: Extract<Invitati
       <input id="repetir" type="password" required autoComplete="new-password" value={repeat} onChange={e => setRepeat(e.target.value)} className={`${inputClass} mb-4`} />
       {error && <p role="alert" className="mb-4 text-sm text-red-400">{error}</p>}
       <PrimaryButton type="submit" disabled={sending} className="w-full">{sending ? 'Un momento...' : 'Aceptar invitación'}</PrimaryButton>
-      <a href="/forgot-password" target="_blank" rel="noopener" className="mt-3 inline-flex min-h-11 items-center text-sm text-gray-300 underline hover:text-white">Ya tengo cuenta y no recuerdo mi clave</a>
+      <p className="mt-3 text-sm text-gray-400">¿Ya tenés cuenta y no recordás tu clave? Escribile a FaroPulse antes de aceptar.</p>
     </form>
   )
 }

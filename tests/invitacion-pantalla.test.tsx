@@ -53,7 +53,7 @@ it('si el correo ya tiene cuenta, dice cómo seguir', async () => {
   await abrir()
   await fill('#correo', 'ana@demo.test'); await fill('#clave', 'otra-clave'); await fill('#repetir', 'otra-clave'); await enviar()
   expect(text()).toContain('Ya tenés una cuenta con ese correo.')
-  expect(box.querySelector('a[href="/forgot-password"]')).not.toBeNull()
+  expect(text()).toContain('¿Ya tenés cuenta y no recordás tu clave? Escribile a FaroPulse')
 })
 
 it.each([['usada', 'ya se usó'], ['vencida', 'venció'], ['no_existe', 'no sirve']] as const)('un enlace %s lo dice y no pide clave', async (estado, dice) => {
