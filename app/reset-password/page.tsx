@@ -1,9 +1,10 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { getSupabase } from '@/lib/supabase'
+import { getSupabase, openedFromLink } from '@/lib/supabase'
 import { closeSession } from '@/lib/session'
-import type { Session } from '@supabase/supabase-js'
+import { createClient, type Session } from '@supabase/supabase-js'
+import { env } from '@/lib/env'
 import { MIN_PASSWORD } from '@/lib/invitations'
 
 export default function ResetPasswordPage() {
@@ -11,16 +12,13 @@ export default function ResetPasswordPage() {
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [link, setLink] = useState<'verificando' | 'listo' | 'invalido'>('verificando')
+  const [link, setLink] = useState<'verificando' | 'invalido' | Session>('verificando')
 
   useEffect(() => {
-    // El enlace trae un código que la librería cambia por una sesión al iniciar, y lo saca de la
-    // dirección solo si salió bien. No avisa que era una recuperación, así que se mira eso.
+    // La librería no avisa que el enlace era de recuperación: se mira si se abrió con uno.
     let cancelled = false
-    const code = () => new URLSearchParams(window.location.search).has('code')
-    const arrived = code()
     getSupabase().auth.getSession()
-      .then(({ data }: { data: { session: Session | null } }) => { if (!cancelled) setLink(arrived && data.session && !code() ? 'listo' : 'invalido') })
+      .then(({ data }: { data: { session: Session | null } }) => { if (!cancelled) setLink(openedFromLink() && data.session ? data.session : 'invalido') })
       .catch(() => { if (!cancelled) setLink('invalido') })
     return () => { cancelled = true }
   }, [])
@@ -38,8 +36,15 @@ export default function ResetPasswordPage() {
       return
     }
 
+    if (typeof link === 'string') return
     setLoading(true)
-    const { error } = await getSupabase().auth.updateUser({ password })
+    // Con la sesión que trajo el enlace, aparte de la del navegador: si en otra pestaña se entró
+    // con otra cuenta, esa no se toca.
+    const db = createClient(env.supabaseUrl, env.supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'recuperar' },
+    })
+    const opened = await db.auth.setSession(link)
+    const { error } = opened.error ? opened : await db.auth.updateUser({ password })
 
     if (error) {
       setError(error.message)

@@ -123,23 +123,24 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-2 · el dueño 
     expect((await equipo()).pendientes).toEqual([])
   }, 30_000)
 
-  it('si quien invitó deja de ser dueño, su enlace no sirve', async () => {
-    const token = must(await invitar(db.socio, correo('tres'), [[local.centro, 'manager']])) as string
-    must(await svc.from('memberships').update({ role: 'staff' }).eq('user_id', ids.socio))
+  it.each([['cambia de rol', { role: 'staff' }, { role: 'owner' }], ['pierde el acceso', { is_active: false }, { is_active: true }]])('si quien invitó %s, su enlace no sirve más', async (_, pierde, recupera) => {
+    const email = correo('role' in pierde ? 'tres' : 'ocho')
+    const token = must(await invitar(db.socio, email, [[local.centro, 'manager']])) as string
+    must(await svc.from('memberships').update(pierde).eq('user_id', ids.socio))
     expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'vencida' })
-    expect(await aceptar(token, correo('tres'))).toMatchObject({ status: 410 })
-    expect((await svc.from('profiles').select('id').eq('email', correo('tres'))).data).toEqual([])
+    expect(await aceptar(token, email)).toMatchObject({ status: 410 })
+    expect((await svc.from('profiles').select('id').eq('email', email)).data).toEqual([])
 
     // Aunque vuelva a ser dueño, el enlace viejo sigue muerto.
-    must(await svc.from('memberships').update({ role: 'owner' }).eq('user_id', ids.socio))
+    must(await svc.from('memberships').update(recupera).eq('user_id', ids.socio))
     expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'vencida' })
-    expect(await aceptar(token, correo('tres'))).toMatchObject({ status: 410 })
+    expect(await aceptar(token, email)).toMatchObject({ status: 410 })
 
     // Otro dueño del mismo local la puede renovar a su nombre.
     const { id } = (await equipo()).pendientes[0]
-    const nuevo = must(await db.duena.rpc('team_renew_invitation', { p_invitation_id: id, p_email: correo('tres') })) as string
+    const nuevo = must(await db.duena.rpc('team_renew_invitation', { p_invitation_id: id, p_email: email })) as string
     expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'no_existe' })
-    expect(await aceptar(nuevo, correo('tres'))).toMatchObject({ status: 200 })
+    expect(await aceptar(nuevo, email)).toMatchObject({ status: 200 })
   }, 30_000)
   it('no confirma un rol que no dio: avisa antes, o al aceptar', async () => {
     const uno = must(await invitar(db.duena, correo('cuatro'), [[local.norte, 'staff']])) as string
