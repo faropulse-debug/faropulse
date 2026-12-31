@@ -6,7 +6,7 @@
  * va al archivo de CONTROL_INFORME, que el workflow guarda en el repo privado.
  *
  * Entorno: SHADOW_DB_URL, CONTROL_DB_HOST, CONTROL_DB_USUARIO, CONTROL_DB_CLAVE, CONTROL_INFORME
- * y CONTROL_CONOCIDAS, el archivo de diferencias conocidas.
+ * CONTROL_PROYECTO, el proyecto que se espera, y CONTROL_CONOCIDAS, el archivo de diferencias conocidas.
  */
 import * as fs from 'node:fs'
 import postgres from 'postgres'
@@ -23,6 +23,7 @@ async function main() {
   const consulta = fs.readFileSync('publicacion/control/estructura.sql', 'utf8')
   const conocidas = JSON.parse(fs.readFileSync(env('CONTROL_CONOCIDAS'), 'utf8')) as Conocidas
   const host = env('CONTROL_DB_HOST')
+  if (!env('CONTROL_DB_USUARIO').endsWith(`.${env('CONTROL_PROYECTO')}`)) { console.log('::error::Las claves no son del proyecto esperado'); process.exit(2) }
   const repo = postgres(env('SHADOW_DB_URL'), { max: 1, onnotice: () => {} })
   const real = postgres({
     host, port: 5432, database: 'postgres', username: env('CONTROL_DB_USUARIO'), password: env('CONTROL_DB_CLAVE'),

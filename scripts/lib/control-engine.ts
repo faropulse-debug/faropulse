@@ -13,6 +13,8 @@ export const anotar = (d: Diferencia): [string, string] => [huella(d.esperada), 
 function indexar(piezas: Pieza[]) {
   const mapa = new Map(piezas.map(p => [`${p.parte} ${p.objeto}`, p]))
   if (mapa.size === 0) throw new Error('No se pudo leer la estructura: vino vacía')
+  // Una definición sin valor sería igual a cualquier otra sin valor.
+  if (piezas.some(p => typeof p.definicion !== 'string')) throw new Error('Una pieza vino sin definición: no se puede comparar')
   if (mapa.size !== piezas.length) throw new Error('Hay dos piezas con el mismo nombre: no se pueden comparar')
   return mapa
 }

@@ -57,6 +57,7 @@ jobs:
         if: ${{ !cancelled() && steps.conocidas.outcome == 'success' }}
         env:
           SHADOW_DB_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          CONTROL_PROYECTO: ${{ github.ref == 'refs/heads/main' && 'lahnngwyfbejgesulafr' || 'egjxyskqhnmuqwkrbshu' }}
           CONTROL_DB_HOST: ${{ secrets.RESPALDO_DB_HOST }}
           CONTROL_DB_USUARIO: ${{ secrets.RESPALDO_DB_USUARIO }}
           CONTROL_DB_CLAVE: ${{ secrets.RESPALDO_DB_CLAVE }}

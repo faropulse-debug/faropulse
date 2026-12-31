@@ -45,6 +45,11 @@ describe('Control diario: la base contra el repo', () => {
     expect(() => comparar(base, [...base, base[0]], {})).toThrow('mismo nombre')
   })
 
+  it('una pieza sin definición es una falla', () => {
+    const nula = [{ parte: 'tipo', objeto: 't', definicion: null as unknown as string }]
+    expect(() => comparar(nula, nula, {})).toThrow('sin definición')
+  })
+
   it('una migración registrada sin huella no se da por buena', () => {
     const archivo = { version: '1', name: 'a', file: '1_a.sql', sql: '', sha256: 'x' }
     expect(revisarRegistro([archivo], [{ version: '1', sha256: null, origin: null }]).sinHuella).toEqual(['1'])
