@@ -18,6 +18,19 @@ pg_restore -l copia.dump | grep -v '^;' |
 {
   # Mientras se cargan los datos no corren triggers: las filas entran como estaban.
   echo "SET session_replication_role = replica;"
+  # Un proyecto nuevo les da permisos por defecto a anon y authenticated sobre todo lo que se
+  # crea. La copia trae los permisos justos y, al final, sus propios valores por defecto.
+  cat <<'SQL'
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT DISTINCT d.defaclobjtype AS tipo, a.grantee FROM pg_default_acl d, aclexplode(d.defaclacl) a
+    WHERE d.defaclnamespace = 'public'::regnamespace AND d.defaclrole = current_user::regrole AND a.grantee <> d.defaclrole
+  LOOP
+    EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON %s FROM %s',
+      CASE r.tipo WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES' END,
+      CASE r.grantee WHEN 0 THEN 'PUBLIC' ELSE r.grantee::regrole::text END);
+  END LOOP;
+END $$;
+SQL
   pg_restore --no-owner --use-list="$lista" -f - copia.dump
   echo "SET session_replication_role = origin;"
   cat despues.sql
