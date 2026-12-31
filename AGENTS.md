@@ -157,11 +157,10 @@ Trabajás en UN modo por sesión, UI o QA. Si la tarea no dice cuál:
 - El veredicto lo publica quien llamó, completo y sin editar, en el PR, firmado [Codex QA] o
   [Claude Code review]. Excepción: si detalla una vulnerabilidad abierta, no se
   publica; se le muestra a Tano (regla 12).
-- En toda revisión, Codex separa sus hallazgos en BLOQUEANTE y BACKLOG. BLOQUEA lo que
-  este PR introduce o empeora y causa datos expuestos, perdidos o alterados, números mal,
-  permisos de más o una falla en el uso normal. Lo raro y sin ese daño, y lo preexistente,
-  va al backlog. Solo los bloqueantes justifican un NO APTO. Esta regla va al final de cada criterio que se le pasa.
-- Máximo 3 rondas. Si la tercera da NO APTO, se simplifica el diseño o se separa esa parte
+- En toda revisión, Codex separa sus hallazgos en BLOQUEANTE y BACKLOG. BLOQUEA por: datos
+  expuestos, perdidos o alterados, números mal, permisos de más o una falla en el uso
+  normal. Lo raro y sin ese daño va al backlog y no bloquea. Solo los bloqueantes justifican un NO APTO. Esta regla va al final de cada criterio que se le pasa.
+- 3 rondas ordinarias. Si la tercera da NO APTO, se simplifica el diseño o se separa esa parte
   y se hace UNA ronda más, sin preguntar. Si tampoco pasa, el tema queda estacionado y se
   eleva a Tano. Nunca se mergea sin APTO.
 - Si un PR nace de otro, no se actualizan los dos por separado. Primero se mergea el
