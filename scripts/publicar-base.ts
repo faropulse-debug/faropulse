@@ -28,14 +28,16 @@ async function main() {
   try {
     const archivos = readMigrations()
     const faltan = planificar(archivos, await leer())
-    if (faltan.length === 0) { console.log('✅ La base ya tiene todas las migraciones'); return }
+    // Siempre, aunque no falte nada: la corrida anterior pudo cortarse justo antes de avisar.
+    const recargarApi = () => db`NOTIFY pgrst, 'reload schema'`
+    if (faltan.length === 0) { await recargarApi(); console.log('✅ La base ya tiene todas las migraciones'); return }
     for (const m of faltan) console.log(`Se aplica: ${m.file}`)
     // Si alguien está cargando datos se espera un momento; si no se libera, se cancela entero.
     await db`SET lock_timeout = '15s'`
     await db.unsafe(buildTransaction(faltan))
     const quedan = planificar(archivos, await leer())
     if (quedan.length > 0) throw new Error('Después de aplicar siguen faltando migraciones')
-    await db`NOTIFY pgrst, 'reload schema'`
+    await recargarApi()
     console.log(`✅ Aplicadas y registradas: ${faltan.length}`)
   } finally { await db.end({ timeout: 5 }) }
 }

@@ -4,8 +4,10 @@ name: Publicar
 # que siguen no corren. Se inicia a mano desde main, con el release autorizado por Tano, y solo
 # si la variable PUBLICACION_ACTIVA dice "si". Desde ensayo/publicar hace lo mismo en STG.
 #
-# La app sale de la rama "produccion", que solo mueve este workflow y solo hacia adelante. Para
-# volver atrás: un commit nuevo en main que deshaga el cambio, y publicar de nuevo.
+# La app sale de la rama "produccion", que solo mueve la llave de este workflow y solo hacia
+# adelante. Cada corrida deja ahí un commit propio con el contenido de main: por eso, si el
+# despliegue falla, publicar de nuevo lo vuelve a disparar. Para volver atrás: un commit nuevo en
+# main que deshaga el cambio, y publicar de nuevo.
 on:
   workflow_dispatch:
   push:
@@ -57,19 +59,24 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
+    environment:
+      name: produccion-escritura
+      deployment: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # Sin --force: si la rama no puede avanzar hasta este commit, falla.
-      - run: git push origin "$GITHUB_SHA:refs/heads/produccion"
+          persist-credentials: false
+      - name: Avanzar la rama produccion
+        env:
+          PUBLICAR_LLAVE: ${{ secrets.PUBLICAR_LLAVE }}
+        run: bash publicacion/avanzar.sh
       - name: Esperar la versión nueva
         run: |
+          VERSION=$(git rev-parse HEAD)
           for _ in $(seq 60); do
             curl -fsS -m 10 https://faropulse.vercel.app/api/health > "$RUNNER_TEMP/salud.json" || true
-            jq -e --arg sha "$GITHUB_SHA" '.status == "ok" and .version == $sha' "$RUNNER_TEMP/salud.json" > /dev/null 2>&1 && { echo "Versión nueva en línea"; exit 0; }
+            jq -e --arg sha "$VERSION" '.status == "ok" and .version == $sha' "$RUNNER_TEMP/salud.json" > /dev/null 2>&1 && { echo "Versión nueva en línea"; exit 0; }
             sleep 10
           done
           echo "::error::La versión nueva no quedó en línea"; exit 1

@@ -18,7 +18,7 @@ export const BUILTIN_GITHUB_SECRETS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Los de un environment (respaldo de PROD) no se ven desde acá, y así tiene que ser: el
+ * Los de un environment (respaldo y publicación) no se ven desde acá, y así tiene que ser: el
  * script que los usa frena si falta alguno. Valen solo en el workflow que declara ese environment.
  */
 const ENVIRONMENT_SECRETS: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -26,6 +26,7 @@ const ENVIRONMENT_SECRETS: Readonly<Record<string, ReadonlySet<string>>> = {
     'RESPALDO_DB_HOST', 'RESPALDO_DB_USUARIO', 'RESPALDO_DB_CLAVE', 'RESPALDO_CIFRADO', 'RESPALDO_LLAVE',
   ]),
   'control.yml': new Set(['RESPALDO_DB_HOST', 'RESPALDO_DB_USUARIO', 'RESPALDO_DB_CLAVE', 'RESPALDO_LLAVE']),
+  'publicar.yml': new Set(['ESCRITURA_DB_HOST', 'ESCRITURA_DB_USUARIO', 'ESCRITURA_DB_CLAVE', 'PUBLICAR_LLAVE']),
 }
 
 /**
