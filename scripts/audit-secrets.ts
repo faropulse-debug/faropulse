@@ -54,7 +54,7 @@ export function runSecretsAudit(): {
   const referencedMap = new Map<string, string[]>()
 
   for (const [filename, content] of workflowMap.entries()) {
-    const secrets = extractReferencedSecrets(content)
+    const secrets = extractReferencedSecrets(content, filename)
     for (const s of secrets) {
       if (!referencedMap.has(s)) referencedMap.set(s, [])
       referencedMap.get(s)!.push(filename)
