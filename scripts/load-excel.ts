@@ -223,8 +223,8 @@ function dateRangeOf(rows: Record<string, unknown>[], field: string): { min: str
 
 // ─── DELETE + INSERT ──────────────────────────────────────────────────────────
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteRange(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase:  ReturnType<typeof createClient<any>>,
   table:     string,
   dateField: string,
@@ -242,8 +242,8 @@ async function deleteRange(
   log.ok(`DELETE ${table} WHERE ${dateField} BETWEEN ${min} AND ${max}: ${count ?? '?'} filas eliminadas`)
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function insertBatches(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: ReturnType<typeof createClient<any>>,
   table:    string,
   rows:     Record<string, unknown>[],

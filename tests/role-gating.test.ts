@@ -62,8 +62,8 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
   function createReq(token: string, name: string) {
     const isForm = name.startsWith('upload/sales') || name.startsWith('upload/items') || name.startsWith('upload/financial') || name.startsWith('upload/[contract_id]');
     
-    let body: any;
-    let headers: any = { 'Authorization': `Bearer ${token}` };
+    let body: BodyInit;
+    const headers: Record<string, string> = { 'Authorization': `Bearer ${token}` };
     
     if (isForm) {
       const formData = new FormData();
@@ -96,23 +96,23 @@ describe.runIf(shouldRunIntegration)('Role-Gating (Integración contra STG)', ()
     const ctx = { params: Promise.resolve({ contract_id: 'maxirest-sales' }) };
 
     it(`Owner recibe 400 (Bad Request) o 200 pero NO 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(ownerToken, name), ctx as any);
+      const res = await handler(createReq(ownerToken, name), ctx);
       expect(res.status).not.toBe(403);
       expect(res.status).not.toBe(401);
     });
     
     it(`Manager recibe 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(managerToken, name), ctx as any);
+      const res = await handler(createReq(managerToken, name), ctx);
       expect(res.status).toBe(403);
     });
 
     it(`Encargado recibe 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(encargadoToken, name), ctx as any);
+      const res = await handler(createReq(encargadoToken, name), ctx);
       expect(res.status).toBe(403);
     });
 
     it(`Staff recibe 403 en la ruta ${name}`, async () => {
-      const res = await handler(createReq(staffToken, name), ctx as any);
+      const res = await handler(createReq(staffToken, name), ctx);
       expect(res.status).toBe(403);
     });
   }
