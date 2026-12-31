@@ -366,7 +366,7 @@ function LoginFormInner() {
         .eq('user_id', data.user.id)
         .eq('is_active', true)
       if (membError) {
-        trackSessionError('locales')
+        trackSessionError('locales', data.user.id)
         setError('Error al cargar membresías: ' + membError.message)
         setLoading(false)
         return

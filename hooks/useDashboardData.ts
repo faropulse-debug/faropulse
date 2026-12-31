@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getSupabase } from '@/lib/supabase'
-import { trackFirstNumber, trackSessionError } from '@/lib/usage'
+import { firstNumberTimer, getUsageUser, trackSessionError } from '@/lib/usage'
 import { logger } from '@/lib/logger'
 import { type VentaCanal }      from '@/src/lib/canal-helpers'
 import { type VentaFamilia }    from '@/src/lib/familia-helpers'
@@ -91,18 +91,20 @@ function isAuthError(result: PromiseSettledResult<any>): boolean {
   return (
     err.code === 'PGRST301' ||
     err.status === 401 ||
+    result.value.status === 401 ||
     /jwt|expired|unauthorized/i.test(String(err.message ?? ''))
   )
 }
 
 // Runs all 12 RPCs concurrently — extracted so the load() function can retry on auth error.
 function runAllRPCs(locationId: string) {
+  const onFirstNumber = firstNumberTimer(locationId)
   return Promise.allSettled([
     getSupabase().rpc('get_ventas_semana',         { p_location_id: locationId }),
     getSupabase().rpc('get_ventas_semanales',      { p_location_id: locationId }),
     // Las ventas son la base del tablero: cuando llegan se ve el primer número.
     getSupabase().rpc('get_ventas_mensuales',      { p_location_id: locationId }).then((res: { error: unknown; data: unknown[] | null }) => {
-      if (!res.error && res.data?.length) trackFirstNumber(locationId)
+      if (!res.error && res.data?.length) onFirstNumber()
       return res
     }),
     getSupabase().rpc('get_financial_results',     { p_location_id: locationId }),
@@ -140,6 +142,7 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
       setIsLoading(true)
     }
     setError(null)
+    const user = getUsageUser()
 
     try {
       // allSettled: each RPC resolves independently — one failure never kills the rest.
@@ -150,11 +153,13 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
       // then retry once. If the retry also fails, safeArr logs warnings and returns [].
       if (results.some(isAuthError)) {
         logger.warn('[useDashboardData] auth error detectado — refresh de sesión + reintento')
-        await getSupabase().auth.refreshSession()
+        const { error: refreshError } = await getSupabase().auth.refreshSession()
         results = await runAllRPCs(locationId)
-        if (results.some(isAuthError)) {
+        // Sin renovar la sesión, el reintento puede volver vacío en vez de con error.
+        const isEmpty = results.every(r => r.status === 'rejected' || !r.value?.data?.length)
+        if (results.some(isAuthError) || (refreshError && isEmpty)) {
           logger.warn('[useDashboardData] reintento también falló — dejando estado vacío')
-          trackSessionError('sesion', locationId)
+          trackSessionError('sesion', user, locationId)
           setError('Se cortó la sesión. Recargá la página para volver a entrar.')
         }
       }

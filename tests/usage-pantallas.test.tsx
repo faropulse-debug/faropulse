@@ -2,13 +2,13 @@ import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-type Answer = { data: unknown; error: { message: string; status?: number } | null }
+type Answer = { data: unknown; status?: number; error: { message: string; code?: string; status?: number } | null }
 let answer: Answer
 /** Respuestas distintas de `answer`, por consulta. */
 let byRpc: Record<string, Answer | Promise<Answer>>
 let pathname: string
 let emit: (event: string, session: unknown) => void
-const refreshSession = vi.fn(async () => ({}))
+const refreshSession = vi.fn(async (): Promise<{ error: { message: string } | null }> => ({ error: null }))
 const db = {
   rpc: async (name: string) => byRpc[name] ?? answer,
   auth: {
@@ -88,13 +88,27 @@ it.each<[string, Answer, Answer]>([
   expect(sent().map(e => e.event)).toEqual(['pestana'])
 })
 
-const ERROR = { event: 'error_sesion', at: expect.any(Number) }
+const ERROR = { event: 'error_sesion', user: 'u1', at: expect.any(Number) }
 
 it('S2-16 · con la sesión vencida registra el error y no el número', async () => {
   answer = { data: null, error: { message: 'JWT expired', status: 401 } }
   await render(<DashboardPage />)
   expect(refreshSession).toHaveBeenCalled()
   expect(sent().filter(e => e.event !== 'pestana')).toEqual([{ ...ERROR, location_id: 'l1', detail: 'sesion' }])
+})
+
+const EXPIRED: Answer = { data: null, error: { message: 'JWT expired', status: 401 } }
+const FAILED = { error: { message: 'refresh_token_not_found' } }
+it.each<[string, typeof FAILED | { error: null }, Answer, boolean]>([
+  ['no se renueva y el reintento vuelve vacío', FAILED, { data: [], error: null }, true],
+  ['no se renueva y el reintento vuelve sin permiso', FAILED, { data: null, status: 401, error: { message: 'permission denied', code: '42501' } }, true],
+  ['se renueva y el local está vacío', { error: null }, { data: [], error: null }, false],
+  ['no se renueva y el reintento trae datos', FAILED, { data: [{ ventas: 1 }], error: null }, false],
+])('S2-16 · sesión vencida: %s', async (_, refreshed, retried, isError) => {
+  answer = EXPIRED
+  refreshSession.mockImplementationOnce(async () => { answer = retried; return refreshed })
+  await render(<DashboardPage />)
+  expect(sent().filter(e => e.event === 'error_sesion')).toEqual(isError ? [{ ...ERROR, location_id: 'l1', detail: 'sesion' }] : [])
 })
 
 async function login() {

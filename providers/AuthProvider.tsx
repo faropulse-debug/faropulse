@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation'
 import { getSupabase } from '@/lib/supabase'
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { logger } from '@/lib/logger'
-import { setUsageUser, trackSessionError } from '@/lib/usage'
+import { getUsageUser, setUsageUser, trackSessionError } from '@/lib/usage'
 import type { AuthUser, Membership, Role } from '@/types/auth'
 
 const STORAGE_KEY    = 'faro_active_membership'
@@ -196,6 +196,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [error,  setError]  = useState<string | null>(null)
   const userRef  = useRef<AuthUser | null>(null)
   const retryRef = useRef<() => void>(() => {})
+  /** De quién es la sesión que cargó esta pestaña. */
+  const sessionUserRef = useRef<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -233,6 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Captured synchronously before deferring so ordering is preserved
       // across rapid consecutive events.
       const callId = ++lastCallId
+      sessionUserRef.current = session.user.id
       setUsageUser(session.user.id)
       if (!userRef.current) wait('loading', LOAD_ERROR)
 
@@ -338,7 +341,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // la carga fallida, lo ve en la pantalla siguiente.
   const isLogin = usePathname() === '/login'
   useEffect(() => {
-    if (error && !isLogin) trackSessionError(ERROR_DETAIL[error])
+    if (error && !isLogin) trackSessionError(ERROR_DETAIL[error], sessionUserRef.current ?? getUsageUser())
   }, [error, isLogin])
 
   // ── Derived values ──────────────────────────────────────────────────────────

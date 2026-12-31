@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireUser(req)
   if (auth instanceof Response) return auth
 
-  let body: { event?: unknown; location_id?: unknown; detail?: unknown; ms?: unknown; at?: unknown } | null
+  let body: { event?: unknown; location_id?: unknown; detail?: unknown; ms?: unknown; at?: unknown; user?: unknown } | null
   try {
     body = await req.json()
   } catch {
@@ -35,6 +35,11 @@ export async function POST(req: NextRequest) {
   const detail = details.length > 0 ? details.find(d => d === body?.detail) : null
   if (detail === undefined) {
     return NextResponse.json({ error: 'Detalle desconocido' }, { status: 400 })
+  }
+
+  // El usuario es siempre el de la sesión. Un error que ocurrió con otra persona espera la suya.
+  if (event === 'error_sesion' && body?.user !== undefined && body.user !== auth.userId) {
+    return NextResponse.json({ error: 'El error es de otra sesión' }, { status: 409 })
   }
 
   const ms = event === 'primer_numero' ? body?.ms ?? NaN : null

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setUsageUser, trackFirstNumber, trackLogin, trackSessionError } from '@/lib/usage'
+import { firstNumberTimer, getUsageUser, setUsageUser, trackLogin, trackSessionError } from '@/lib/usage'
 import { LOCATION_EVENTS, MAX_ERROR_AGE_MS, MAX_FIRST_NUMBER_MS, USAGE_EVENTS } from '@/lib/usage-events'
 
 const SQL = fs.readFileSync('supabase/migrations/20261231000001_s2_16_registro_uso.sql', 'utf8')
@@ -65,6 +65,14 @@ describe('S2-16 · POST /api/usage', () => {
     expect(insert.mock.calls.map(([row]) => row.created_at)).toEqual([new Date(at).toISOString(), undefined, undefined, undefined, undefined])
   })
 
+  it('no registra a nombre de quien está ahora un error que ocurrió con otra persona', async () => {
+    const error = { event: 'error_sesion', detail: 'sesion', at: Date.now() - 1000 }
+    expect((await post({ ...error, user: 'otro' })).status).toBe(409)
+    expect(insert).not.toHaveBeenCalled()
+    expect((await post({ ...error, user: 'u1' })).status).toBe(204)
+    expect(insert.mock.calls[0][0].user_id).toBe('u1')
+  })
+
   it('un error reenviado que ya estaba registrado no entra dos veces', async () => {
     const at = Date.now() - 60_000
     alreadySaved.mockReturnValue([{ id: 1 }])
@@ -115,17 +123,17 @@ describe('S2-16 · navegador', () => {
     ['el servidor da 503', () => fetchMock.mockResolvedValue(new Response(null, { status: 503 }))],
   ])('no molesta a la app si %s', async (_, arrange) => {
     arrange()
-    expect(() => { trackLogin('u1'); trackSessionError('sesion') }).not.toThrow()
+    expect(() => { trackLogin('u1'); trackSessionError('sesion', getUsageUser()) }).not.toThrow()
     await answered()
   })
 
   it('mide del ingreso al primer número una sola vez', () => {
     vi.useFakeTimers()
-    trackFirstNumber('l1') // sesión ya abierta: no hay ingreso que medir
+    firstNumberTimer('l1')() // sesión ya abierta: no hay ingreso que medir
     trackLogin('u1')
     vi.advanceTimersByTime(4200)
-    trackFirstNumber('l1')
-    trackFirstNumber('l1')
+    firstNumberTimer('l1')()
+    firstNumberTimer('l1')()
     expect(sent()).toEqual([{ event: 'ingreso' }, { event: 'primer_numero', location_id: 'l1', ms: 4200 }])
   })
 
@@ -133,18 +141,18 @@ describe('S2-16 · navegador', () => {
     vi.useFakeTimers()
     trackLogin('u1')
     vi.advanceTimersByTime(30 * 60_000 + 1)
-    trackFirstNumber('l1')
+    firstNumberTimer('l1')()
     expect(sent()).toEqual([{ event: 'ingreso' }])
   })
 
   /** Un error que el servidor contestó con ese estado, o que quedó sin respuesta. */
   const failWith = async (status: number | null) => {
     fetchMock.mockImplementation(() => status === null ? new Promise(() => {}) : Promise.resolve(new Response(null, { status })))
-    trackSessionError('sesion', 'l1')
+    trackSessionError('sesion', getUsageUser(), 'l1')
     await answered()
     fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 204 }))
   }
-  const ERROR = { event: 'error_sesion', location_id: 'l1', detail: 'sesion', at: expect.any(Number) }
+  const ERROR = { event: 'error_sesion', user: 'u1', location_id: 'l1', detail: 'sesion', at: expect.any(Number) }
 
   it.each([['con la sesión vencida', 401], ['si el servidor falla', 503], ['si la página se cierra antes de la respuesta', null]])(
     '%s, el error sale en el próximo ingreso, una sola vez y con su fecha', async (_, status) => {
@@ -184,10 +192,37 @@ describe('S2-16 · navegador', () => {
     expect(sent()).toEqual([{ event: 'ingreso' }, ERROR])
   })
 
+  it('un error de una consulta de A que falla con B adentro queda para A', async () => {
+    trackLogin('u1')
+    const user = getUsageUser()
+    trackLogin('u2')
+    fetchMock.mockImplementation(async () => new Response(null, { status: 409 }))
+    trackSessionError('locales', user)
+    await answered()
+    fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 204 }))
+    trackLogin('u2')
+    expect(sent()).toEqual([{ event: 'ingreso' }])
+    trackLogin('u1')
+    expect(sent().at(-1)).toEqual({ event: 'error_sesion', user: 'u1', detail: 'locales', at: expect.any(Number) })
+  })
+
+  it('una respuesta pedida en el ingreso anterior no consume la medición del nuevo', () => {
+    vi.useFakeTimers()
+    trackLogin('u1')
+    const old = firstNumberTimer('l1')
+    vi.advanceTimersByTime(5000)
+    trackLogin('u1')
+    const current = firstNumberTimer('l2')
+    old()
+    vi.advanceTimersByTime(700)
+    current()
+    expect(sent().filter(e => e.event === 'primer_numero')).toEqual([{ event: 'primer_numero', location_id: 'l2', ms: 700 }])
+  })
+
   it('después de cerrar sesión no hay a quién atribuirlo', () => {
     setUsageUser('u1')
     setUsageUser(null)
-    trackSessionError('sesion')
+    trackSessionError('sesion', getUsageUser())
     expect(sent()).toEqual([])
   })
 

@@ -47,18 +47,25 @@ function writePending(pending: PendingError[]): void {
 }
 
 function sendError(error: PendingError): void {
-  const { user, ...body } = error
-  send({ event: 'error_sesion', ...body })?.then(res => {
+  // El servidor contesta 409 si la sesión ya es de otra persona: queda guardado para la suya.
+  send({ event: 'error_sesion', ...error })?.then(res => {
     // 400 y 403: el servidor no lo va a aceptar nunca.
     if (!res.ok && res.status !== 400 && res.status !== 403) return
-    writePending(readPending().filter(p => p.user !== user || p.at !== error.at))
+    writePending(readPending().filter(p => p.user !== error.user || p.at !== error.at))
   }).catch(() => {})
 }
 
-/** Registra un error de sesión o de carga de locales, aunque la sesión ya no valga. */
-export function trackSessionError(detail: string, locationId?: string | null): void {
+/** De quién es la sesión de este navegador ahora. */
+export function getUsageUser(): string | null {
+  try { return localStorage.getItem(USER_KEY) } catch { return null }
+}
+
+/**
+ * Registra un error de sesión o de carga de locales, aunque la sesión ya no valga. `user` es
+ * quien hizo la consulta que falló: al contestar, en el navegador puede haber otra persona.
+ */
+export function trackSessionError(detail: string, user: string | null, locationId?: string | null): void {
   try {
-    const user = localStorage.getItem(USER_KEY)
     // Sin nadie que haya entrado en este navegador no hay a quién atribuirlo.
     if (!user) return
     const error = { user, at: Date.now(), location_id: locationId ?? undefined, detail }
@@ -67,7 +74,7 @@ export function trackSessionError(detail: string, locationId?: string | null): v
   } catch { /* ídem */ }
 }
 
-/** De quién es la sesión de este navegador; null al cerrarla. */
+/** Anota de quién es la sesión de este navegador; null al cerrarla. */
 export function setUsageUser(userId: string | null): void {
   try {
     if (userId) localStorage.setItem(USER_KEY, userId)
@@ -85,13 +92,18 @@ export function trackLogin(userId: string): void {
   try { readPending().filter(p => p.user === userId).forEach(sendError) } catch { /* ídem */ }
 }
 
-/** Registra, una sola vez por ingreso, cuánto tardaron en llegar las ventas al tablero. */
-export function trackFirstNumber(locationId: string): void {
-  try {
-    const loginAt = Number(sessionStorage.getItem(LOGIN_AT_KEY))
-    if (!loginAt) return
-    sessionStorage.removeItem(LOGIN_AT_KEY)
-    const ms = Date.now() - loginAt
+const readLoginAt = () => { try { return sessionStorage.getItem(LOGIN_AT_KEY) } catch { return null } }
+
+/**
+ * Se llama al pedir las ventas y devuelve qué hacer cuando llegan: registrar, una sola vez por
+ * ingreso, cuánto tardaron. Si en el medio hubo otro ingreso, esa respuesta no lo mide.
+ */
+export function firstNumberTimer(locationId: string): () => void {
+  const loginAt = readLoginAt()
+  return () => {
+    if (!loginAt || readLoginAt() !== loginAt) return
+    try { sessionStorage.removeItem(LOGIN_AT_KEY) } catch { return }
+    const ms = Date.now() - Number(loginAt)
     if (ms >= 0 && ms <= MAX_FIRST_NUMBER_MS) trackUsage('primer_numero', { locationId, ms })
-  } catch { /* ídem */ }
+  }
 }
