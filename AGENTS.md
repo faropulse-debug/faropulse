@@ -12,7 +12,7 @@ y "Traspaso entre agentes". Las secciones de otros roles no te habilitan a nada.
 | Tano (humano) | decide producto, autoriza cada release a main | – | – |
 
 QA cruzada: nadie verifica su propio trabajo. Lo que construye Claude Code lo
-verifica Codex QA. Lo que construye Codex UI lo revisa Claude Code (código);
+verifica Codex QA, en los temas que marca "Eficiencia". Lo que construye Codex UI lo revisa Claude Code (código);
 Tano mira la pantalla antes del release.
 
 ## Reglas comunes
@@ -67,7 +67,8 @@ Tano mira la pantalla antes del release.
 
 ## Autonomía
 - DEVELOP: Claude Code mergea sin preguntar, con merge commit, si los checks están en
-  verde, no hay conflictos y el otro agente dio APTO sin bloqueantes. Los demás
+  verde, no hay conflictos y el otro agente dio APTO sin bloqueantes, si el tema lleva
+  revisión (ver "Eficiencia"). Los demás
   agentes no mergean.
 - MAIN: solo con autorización de Tano para ese release.
 - SQL EN PROD: lo ejecuta Claude Code, y solo él, cuando se cumple todo, en este orden:
@@ -81,6 +82,16 @@ Tano mira la pantalla antes del release.
   plata o una decisión de producto. Se frena ese tema y se sigue con el resto: una
   pregunta a Tano no detiene la tanda.
 - Las preguntas se juntan y van con recomendación al cierre de la tanda.
+
+## Eficiencia (Tano, 31/12/2026)
+No hay presupuesto: no se contrata ni se usa nada que cueste plata, y se cuida el cupo.
+- QUÉ REVISA CODEX: permisos, datos de clientes, dinero, números, SQL y acceso. Textos,
+  estilos, documentos y pruebas se mergean con los controles en verde, sin revisión. Un PR
+  que mezcla las dos cosas, se revisa.
+- UN SOLO TEMA ABIERTO POR VEZ. Nada nuevo hasta cerrar el anterior. Sin cupo de Codex, se
+  sigue con lo que no lo necesite del mismo orden.
+- MIGRACIONES A STG recién cuando su PR está por mergearse: STG adelantado pone en rojo el
+  control de todos los demás PRs. Hasta entonces se ensayan con BEGIN ... ROLLBACK.
 
 ## Claude Code
 - No commiteás directo a develop: es destino de PRs, no rama de trabajo.

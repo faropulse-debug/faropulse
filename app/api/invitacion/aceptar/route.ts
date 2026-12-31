@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   if (typeof body.correo !== 'string') return answer(400, 'Escribí tu correo.')
   if (typeof password !== 'string' || !password || password.length > 200) return answer(400, 'Escribí tu clave.')
   // Antes de mirar si la cuenta existe: la respuesta es la misma en los dos casos.
-  if (password.length < MIN_PASSWORD) return answer(400, `La clave necesita al menos ${MIN_PASSWORD} caracteres. Si la tuya es más corta, cambiala con "no recuerdo mi clave".`)
+  if (password.length < MIN_PASSWORD) return answer(400, `La clave necesita al menos ${MIN_PASSWORD} caracteres. Si ya tenés cuenta y la tuya es más corta, escribile a FaroPulse.`)
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
   const svc = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth })
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     const db = createClient(url, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth })
     const signIn = await db.auth.signInWithPassword({ email: info.correo, password })
     if (signIn.error) {
-      if (signIn.error.code === 'invalid_credentials') return answer(401, 'Ya tenés una cuenta con ese correo. Escribí tu clave de siempre, o recuperala y volvé a abrir este enlace.')
+      if (signIn.error.code === 'invalid_credentials') return answer(401, 'Ya tenés una cuenta con ese correo. Escribí tu clave de siempre. Si no la recordás, escribile a FaroPulse.')
       console.error('[invitacion/aceptar] ingreso', signIn.error.code)
       return answer(503, FAILED)
     }
