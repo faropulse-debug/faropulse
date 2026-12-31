@@ -7,7 +7,7 @@ import {
 } from 'recharts'
 import { ChartWrapper } from './ChartWrapper'
 import {
-  FaltaPnL, PE_STATUSES, STATUS_COLOR, STATUS_LABEL, buildPELookup, comparePE, missingPeriods,
+  FaltaPnL, LimiteMargen, PE_STATUSES, STATUS_COLOR, STATUS_LABEL, buildPELookup, comparePE, marginLimit, missingPeriods,
   type FinancialRow, type PEFields,
 } from './pe-shared'
 
@@ -188,7 +188,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
         { label: 'PE Ideal (15% rent.)',     value: d.peIdeal,     color: '#22c55e' },
         { label: 'PE Operativo', value: d.peOperativo, color: '#f59e0b' },
         { label: 'PE Mínimo',    value: d.peMinimo,    color: '#ef4444' },
-      ] as const).map(({ label, value, color }) => (
+      ] as const).map(({ label, value, color }) => value !== null && (
         <div
           key={label}
           className="flex justify-between items-center py-1"
@@ -224,6 +224,7 @@ function CustomTooltip({ active, payload }: { active?: boolean; payload?: { payl
       >
         {STATUS_LABEL[d.status]}
       </div>
+      {marginLimit(d.mc) && <div className="mt-2 max-w-[240px] text-xs text-white/60">{marginLimit(d.mc)}</div>}
     </div>
   )
 }
@@ -359,6 +360,7 @@ export default function PESemanalChart({ salesData, financialData, isLoading }: 
         </div>
 
         <FaltaPnL periodos={missing} />
+        <LimiteMargen points={chartData} />
 
         {/* Chart */}
         <div
