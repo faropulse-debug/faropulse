@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireUser } from '@/lib/api-auth'
 import { isPlatformAccount } from '@/lib/platform-admin'
 
-/** Después de ingresar: ¿esta cuenta va a la pantalla de la plataforma? */
+/** Antes de pedir la doble verificación: ¿esta cuenta administra la plataforma? */
 export async function GET(req: NextRequest) {
   const auth = await requireUser(req)
   if (auth instanceof Response) return auth

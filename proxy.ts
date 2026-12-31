@@ -4,15 +4,11 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import type { Role } from '@/types/auth'
 import { rolesForPath } from '@/lib/page-access'
-import { isPlatformAccount } from '@/lib/platform-admin'
 
-const PUBLIC_ROUTES      = ['/login', '/forgot-password', '/reset-password']
+// /plataforma tiene su propio ingreso y no usa la sesión del navegador (lib/platform-client.ts).
+const PUBLIC_ROUTES      = ['/login', '/forgot-password', '/reset-password', '/plataforma']
 const PUBLIC_API_PREFIXES = ['/api/health']
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
-
-const PLATFORM_UNAVAILABLE = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>FaroPulse</title>
-<body style="margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:16px;padding:16px;background:#0a0c0f;color:#e5e7eb;font-family:sans-serif;text-align:center">
-<p>No se pudo comprobar tu acceso.</p><a href="/plataforma" style="color:#fbbf24;padding:12px">Probar de nuevo</a></body></html>`
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
@@ -61,20 +57,6 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     return NextResponse.redirect(url)
-  }
-
-  // Solo la cuenta administradora carga la pantalla. Si no se puede comprobar, no entra y se
-  // dice: mandarla a /role-select le mostraría que no tiene locales.
-  // Los datos los protege la base, que además exige la doble verificación.
-  if (pathname === '/plataforma' || pathname.startsWith('/plataforma/')) {
-    const allowed = await isPlatformAccount(user.id).catch((err: unknown) => {
-      console.error('[proxy]', err instanceof Error ? err.message : err)
-      return null
-    })
-    if (allowed === null) {
-      return new NextResponse(PLATFORM_UNAVAILABLE, { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
-    }
-    if (!allowed) return NextResponse.redirect(new URL('/role-select', request.url))
   }
 
   if (pathname.startsWith('/dashboard/')) {

@@ -9,13 +9,3 @@ export function getRedirectPath(_memberships: Membership[]): string {
   // picks their local every time (Netflix-style), for identity and context.
   return '/role-select'
 }
-
-/** ¿Va a la pantalla de la plataforma? `null` si no se pudo saber. */
-export async function isPlatformLogin(): Promise<boolean | null> {
-  try {
-    const res = await fetch('/api/plataforma/acceso', { cache: 'no-store' })
-    return res.ok ? (await res.json()).plataforma === true : null
-  } catch {
-    return null
-  }
-}

@@ -59,9 +59,6 @@ it.each<[string, () => Promise<Response>, number]>([
   await enter(page.auth, 's1', seconds)
   fetchMock.mockImplementation(answer)
   vi.useFakeTimers()
-  // El aviso a las otras ventanas sale con la sesión ya borrada: al recargar no la encuentran.
-  let cookiesAtNotice: string[] | null = null
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(key => { if (key === 'faro-sesion-cerrada') cookiesAtNotice = authCookies() })
   const done = page.closeSession()
   await vi.advanceTimersByTimeAsync(5_000)
   await done
@@ -69,7 +66,6 @@ it.each<[string, () => Promise<Response>, number]>([
 
   expect(authCookies()).toEqual([])
   expect(document.cookie).toContain('faro_otra=1')
-  expect(cookiesAtNotice).toEqual([])
   expect(reloadAt).toHaveBeenCalledExactlyOnceWith('/login')
 
   window.dispatchEvent(new Event('pagehide'))

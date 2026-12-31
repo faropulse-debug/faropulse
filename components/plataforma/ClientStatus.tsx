@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { getSupabase } from '@/lib/supabase'
+import { Loading, LoadError } from '@/components/plataforma/ui'
+import type { PlatformClient } from '@/lib/platform-client'
 
 /** Una fila de platform_client_status(): un local, o un cliente que todavía no tiene. */
 export interface ClientRow {
@@ -22,7 +23,7 @@ const day = (value: string | null) => value
   : 'Nunca'
 
 /** Estado de cada cliente, sin sus números. La base lo entrega solo con la doble verificación. */
-export function ClientStatus() {
+export function ClientStatus({ db }: { db: PlatformClient }) {
   const [rows, setRows] = useState<ClientRow[] | 'cargando' | 'error'>('cargando')
   const [attempt, setAttempt] = useState(0)
 
@@ -30,7 +31,7 @@ export function ClientStatus() {
     let cancelled = false
     async function load() {
       try {
-        const { data, error } = await getSupabase().rpc('platform_client_status')
+        const { data, error } = await db.rpc('platform_client_status')
         if (!cancelled) setRows(error || !data ? 'error' : data as ClientRow[])
       } catch {
         if (!cancelled) setRows('error')
@@ -38,16 +39,11 @@ export function ClientStatus() {
     }
     void load()
     return () => { cancelled = true }
-  }, [attempt])
+  }, [attempt, db])
 
-  if (rows === 'cargando') return <p role="status" className="text-center text-gray-400">Cargando clientes...</p>
+  if (rows === 'cargando') return <Loading>Cargando clientes...</Loading>
   if (rows === 'error') {
-    return (
-      <div role="alert" className="text-center">
-        <p className="mb-4 text-gray-200">No se pudo cargar el estado de los clientes.</p>
-        <button type="button" onClick={() => { setRows('cargando'); setAttempt(n => n + 1) }} className="min-h-11 rounded-lg bg-amber-500 px-5 font-medium text-gray-950 hover:bg-amber-400">Reintentar</button>
-      </div>
-    )
+    return <LoadError onRetry={() => { setRows('cargando'); setAttempt(n => n + 1) }}>No se pudo cargar el estado de los clientes.</LoadError>
   }
 
   const byClient = new Map<string, ClientRow[]>()
