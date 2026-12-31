@@ -25,7 +25,9 @@ describe('Invariante: permisos de lectura y escritura en la base', () => {
   })
 
   it('toda función que lee financial_results usa user_can_read_financials', () => {
-    const readers = Object.entries(functions()).filter(([, body]) => /\bfinancial_results\b/.test(body))
+    // Insertar o borrar no es leer.
+    const reads = (body: string) => /\bfinancial_results\b/.test(body.replace(/\b(INSERT\s+INTO|DELETE\s+FROM)\s+(public\.)?financial_results\b/gi, ''))
+    const readers = Object.entries(functions()).filter(([, body]) => reads(body))
     expect(readers.map(([name]) => name)).toContain('get_financial_results')
     for (const [name, body] of readers) expect(body, name).toContain('user_can_read_financials(')
   })
