@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { InvitationLink } from '@/components/plataforma/InvitationLink'
+import type { Link } from '@/components/plataforma/InvitationLink'
 import { inputClass, PrimaryButton } from '@/components/plataforma/ui'
 import type { PlatformClient } from '@/lib/platform-client'
 
@@ -9,10 +9,9 @@ import type { PlatformClient } from '@/lib/platform-client'
 export interface PendingOwnerRow { invitation_id: string; org_id: string; nombre: string; correo: string; vence: string }
 
 /** El dueño todavía no aceptó: se puede generar otro enlace, con el correo corregido si estaba mal. */
-export function PendingOwner({ db, row }: { db: PlatformClient; row: PendingOwnerRow }) {
+export function PendingOwner({ db, row, onLink, onChanged }: { db: PlatformClient; row: PendingOwnerRow; onLink: (link: Link) => void; onChanged: () => void }) {
   const [email, setEmail] = useState(row.correo)
   const [open, setOpen] = useState(false)
-  const [token, setToken] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const [expired] = useState(() => new Date(row.vence).getTime() <= Date.now())
@@ -24,14 +23,13 @@ export function PendingOwner({ db, row }: { db: PlatformClient; row: PendingOwne
     let problem = 'No se pudo generar el enlace. Probá de nuevo.'
     try {
       const { data, error } = await db.rpc('platform_renew_owner_link', { p_invitation_id: row.invitation_id, p_email: email })
-      if (!error) { setToken(data as string); setOpen(false); problem = '' }
+      if (!error) { onLink({ token: data as string, name: row.nombre }); setOpen(false); problem = ''; onChanged() }
       else if (error.code === 'P0001') problem = error.message
     } catch { /* queda el aviso */ }
     setError(problem)
     setSending(false)
   }
 
-  if (token) return <InvitationLink token={token} name={row.nombre} />
   return (
     <div className="mb-3 text-sm">
       <p className="text-amber-400">{row.nombre} todavía no aceptó la invitación{expired ? ', y el enlace venció' : ''}.</p>

@@ -4,8 +4,10 @@ import { useState } from 'react'
 import { inputClass } from '@/components/plataforma/ui'
 import { invitationUrl } from '@/lib/invitations'
 
+export interface Link { token: string; name: string }
+
 /** El enlace recién creado. Se ve una sola vez: después solo se puede generar otro. */
-export function InvitationLink({ token, name }: { token: string; name: string }) {
+export function InvitationLink({ token, name }: Link) {
   const [copied, setCopied] = useState(false)
   const url = invitationUrl(token)
   const message = `Hola ${name}, este es tu acceso a FaroPulse. Es personal, sirve una sola vez y vence en 7 días: ${url}`

@@ -7,7 +7,7 @@ import type { InvitationInfo } from '@/lib/invitations'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const TOKEN = 'b'.repeat(64)
-const VIGENTE: InvitationInfo = { estado: 'vigente', cliente: 'Grupo Demo', nombre: 'Ana', correo: 'ana@demo.test', tiene_cuenta: false, locales: [{ nombre: 'Centro', rol: 'owner' }, { nombre: 'Norte', rol: 'staff' }] }
+const VIGENTE: InvitationInfo = { estado: 'vigente', cliente: 'Grupo Demo', nombre: 'Ana', tiene_cuenta: false, locales: [{ nombre: 'Centro', rol: 'owner' }, { nombre: 'Norte', rol: 'staff' }] }
 let root: Root, box: HTMLElement, info: InvitationInfo | null, aceptar: Response, pedidos: [string, unknown][]
 
 const text = () => box.textContent ?? ''
@@ -23,7 +23,7 @@ async function abrir() {
 }
 
 beforeEach(() => {
-  window.location.hash = TOKEN
+  window.history.replaceState(null, '', '#' + TOKEN)
   info = VIGENTE; aceptar = Response.json({ ok: true }); pedidos = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     pedidos.push([url, JSON.parse(String(init.body))])
@@ -38,13 +38,13 @@ it('muestra a qué lo invitan, y acepta con la clave elegida', async () => {
   await abrir()
   expect(text()).toContain('Grupo Demo')
   expect(text()).toContain('Centro · Dueño'); expect(text()).toContain('Norte · Equipo')
-  await fill('#clave', 'clave-larga'); await fill('#repetir', 'clave-larga'); await enviar()
-  expect(pedidos).toEqual([['/api/invitacion', { token: TOKEN }], ['/api/invitacion/aceptar', { token: TOKEN, password: 'clave-larga' }]])
+  await fill('#correo', 'ana@demo.test'); await fill('#clave', 'clave-larga'); await fill('#repetir', 'clave-larga'); await enviar()
+  expect(pedidos).toEqual([['/api/invitacion', { token: TOKEN }], ['/api/invitacion/aceptar', { token: TOKEN, correo: 'ana@demo.test', password: 'clave-larga' }]])
   expect(text()).toContain('Listo, ya tenés acceso.')
 })
 
 it('si las claves no son iguales, no manda nada', async () => {
-  await abrir(); await fill('#clave', 'clave-larga'); await fill('#repetir', 'otra-clave'); await enviar()
+  await abrir(); await fill('#correo', 'ana@demo.test'); await fill('#clave', 'clave-larga'); await fill('#repetir', 'otra-clave'); await enviar()
   expect(text()).toContain('no son iguales'); expect(pedidos).toHaveLength(1)
 })
 
@@ -53,7 +53,7 @@ it('a quien ya tiene cuenta le pide su clave de siempre, una vez', async () => {
   aceptar = Response.json({ error: 'Esa no es la clave de tu cuenta.' }, { status: 401 })
   await abrir()
   expect(text()).toContain('Ya tenés cuenta'); expect(box.querySelector('#repetir')).toBeNull()
-  await fill('#clave', 'x'); await enviar()
+  await fill('#correo', 'ana@demo.test'); await fill('#clave', 'x'); await enviar()
   expect(text()).toContain('Esa no es la clave de tu cuenta.')
 })
 
@@ -65,4 +65,13 @@ it.each([['usada', 'ya se usó'], ['vencida', 'venció'], ['no_existe', 'no sirv
 it('si no se pudo consultar, ofrece reintentar', async () => {
   info = null; await abrir()
   expect(text()).toContain('No se pudo abrir la invitación'); expect(text()).toContain('Reintentar')
+})
+
+it('si en la misma pestaña se abre otro enlace, muestra y acepta ese', async () => {
+  await abrir()
+  info = { ...VIGENTE, cliente: 'Otro Cliente' }
+  await act(async () => { window.history.replaceState(null, '', '#' + 'd'.repeat(64)); window.dispatchEvent(new Event('hashchange')) }); await settle()
+  expect(text()).toContain('Otro Cliente'); expect(text()).not.toContain('Grupo Demo')
+  await fill('#correo', 'ana@demo.test'); await fill('#clave', 'clave-larga'); await fill('#repetir', 'clave-larga'); await enviar()
+  expect(pedidos.at(-1)).toEqual(['/api/invitacion/aceptar', { token: 'd'.repeat(64), correo: 'ana@demo.test', password: 'clave-larga' }])
 })

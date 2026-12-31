@@ -11,7 +11,7 @@ import { assertStagingEnvironment } from '../scripts/assert-stg'
 import { totp } from './helpers/totp'
 
 describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de clientes · STG', () => {
-  const marca = randomUUID().slice(0, 8)
+  const marca = randomUUID()
   const correo = (quien: string) => `qa-alta-${quien}-${marca}@faropulse.test`
   const CLAVE = `Clave-${randomUUID()}`
   let svc: SupabaseClient, admin: SupabaseClient, adminId: string
@@ -22,7 +22,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de cl
   const anon = (name: string) => client(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, name)
   const crear = (cliente: string, locales: string[], email: string, nombre = 'Ana Demo') =>
     admin.rpc('platform_create_client', { p_client: `${cliente} ${marca}`, p_locations: locales, p_owner_name: nombre, p_owner_email: email })
-  const llamar = async (ruta: typeof verInvitacion, body: object) => {
+  const llamar = async (ruta: (req: NextRequest) => Promise<Response>, body: object) => {
     const res = await ruta(new Request('http://localhost/', { method: 'POST', body: JSON.stringify(body) }) as NextRequest)
     return { status: res.status, body: await res.json() }
   }
@@ -86,15 +86,18 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de cl
     const { data: token, error } = await crear('Grupo', ['Centro', 'Norte'], correo('ana').toUpperCase())
     expect(error).toBeNull()
     expect((await llamar(verInvitacion, { token })).body).toEqual({
-      estado: 'vigente', cliente: `Grupo ${marca}`, nombre: 'Ana Demo', correo: correo('ana'), tiene_cuenta: false,
+      estado: 'vigente', cliente: `Grupo ${marca}`, nombre: 'Ana Demo', tiene_cuenta: false,
       locales: [{ nombre: 'Centro', rol: 'owner' }, { nombre: 'Norte', rol: 'owner' }],
     })
-    expect((await llamar(aceptarInvitacion, { token, password: 'corta' })).status).toBe(400)
+    expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: 'corta' })).toMatchObject({ status: 400 })
+
+    // Un correo mal cargado no crea una cuenta a nombre de otra persona.
+    expect(await llamar(aceptarInvitacion, { token, correo: correo('otra'), password: CLAVE })).toMatchObject({ status: 403 })
 
     // Dos veces a la vez: el enlace sirve para una.
-    const dos = await Promise.all([1, 2].map(() => llamar(aceptarInvitacion, { token, password: CLAVE })))
+    const dos = await Promise.all([1, 2].map(() => llamar(aceptarInvitacion, { token, correo: correo('ana'), password: CLAVE })))
     expect(dos.filter(d => d.status === 200)).toHaveLength(1)
-    expect((await llamar(aceptarInvitacion, { token, password: CLAVE })).status).toBe(410)
+    expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: CLAVE })).toMatchObject({ status: 410 })
     expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'usada' })
 
     const ana = anon('ana')
@@ -110,10 +113,29 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de cl
   it('una cuenta que ya existe entra solo con su clave, y suma el cliente nuevo', async () => {
     const { data: token } = await crear('Segundo', ['Sur'], correo('ana'))
     expect((await llamar(verInvitacion, { token })).body.tiene_cuenta).toBe(true)
-    expect((await llamar(aceptarInvitacion, { token, password: 'otra-clave-cualquiera' })).status).toBe(401)
-    expect((await llamar(aceptarInvitacion, { token, password: CLAVE })).status).toBe(200)
+    expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: 'otra-clave-cualquiera' })).toMatchObject({ status: 401 })
+    expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: CLAVE })).toMatchObject({ status: 200 })
     const { data } = await svc.from('profiles').select('memberships(role)').eq('email', correo('ana')).single()
     expect(data!.memberships).toHaveLength(3)
+  }, 30_000)
+
+  it('si el enlace se renueva mientras lo aceptan, no queda una cuenta sin acceso', async () => {
+    const { data: token } = await crear('Carrera', ['Este'], correo('carrera'))
+    const org = (await orgs()).find(o => o.name.startsWith('Carrera'))!.id
+    // Al crearse la cuenta, la invitación cambia: es lo que haría el administrador en ese instante.
+    const original = globalThis.fetch
+    globalThis.fetch = async (input, init) => {
+      const res = await original(input, init)
+      if (String(input instanceof Request ? input.url : input).endsWith('/auth/v1/admin/users')) {
+        globalThis.fetch = original
+        await svc.from('invitations').update({ token_hash: `renovado-${marca}` }).eq('org_id', org)
+      }
+      return res
+    }
+    try {
+      expect(await llamar(aceptarInvitacion, { token, correo: correo('carrera'), password: CLAVE })).toMatchObject({ status: 410 })
+    } finally { globalThis.fetch = original }
+    expect((await svc.from('profiles').select('id').eq('email', correo('carrera'))).data).toEqual([])
   }, 30_000)
 
   it('un enlace nuevo mata al anterior, y uno vencido no sirve', async () => {
@@ -125,10 +147,10 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de cl
 
     const { data: nuevo } = await admin.rpc('platform_renew_owner_link', { p_invitation_id: fila.invitation_id, p_email: correo('bien') })
     expect((await llamar(verInvitacion, { token: viejo })).body).toEqual({ estado: 'no_existe' })
-    expect((await llamar(verInvitacion, { token: nuevo })).body).toMatchObject({ estado: 'vigente', correo: correo('bien') })
+    expect((await llamar(verInvitacion, { token: nuevo })).body).toMatchObject({ estado: 'vigente' })
 
     await svc.from('invitations').update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq('id', fila.invitation_id)
     expect((await llamar(verInvitacion, { token: nuevo })).body).toEqual({ estado: 'vencida' })
-    expect((await llamar(aceptarInvitacion, { token: nuevo, password: CLAVE })).status).toBe(410)
+    expect(await llamar(aceptarInvitacion, { token: nuevo, correo: correo('bien'), password: CLAVE })).toMatchObject({ status: 410 })
   }, 30_000)
 })

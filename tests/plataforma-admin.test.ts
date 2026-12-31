@@ -91,7 +91,8 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-6 · administra
     const antes = await locales()
     const { data } = await admin.rpc('platform_client_status')
     const despues = await locales()
-    const vistos = data.map((r: { location_id: string | null }) => r.location_id)
+    const vistos = data.map((r: { location_id: string | null }) => r.location_id).filter(Boolean)
+    expect(new Set(vistos).size).toBe(vistos.length)
     expect(vistos).toEqual(expect.arrayContaining(antes.filter(id => despues.includes(id))))
     expect(vistos).toEqual(expect.arrayContaining([DEMO, tenantB.location]))
     expect(Object.keys(data[0]).sort()).toEqual([

@@ -274,4 +274,13 @@ describe('SF-1 · alta de un cliente', () => {
     expect(ultimaAlta).toEqual({ p_invitation_id: 'i1', p_email: 'ana@demo.test' })
     expect(link()).toContain(TOKEN)
   })
+
+  it('al generar otro enlace, el anterior desaparece de la pantalla', async () => {
+    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'mal@demo.test', vence: '2099-01-01T00:00:00Z' }]
+    await adentro(); await completar()
+    alta = { status: 200, body: 'c'.repeat(64) }
+    await click('Generar otro enlace'); await click('Generar enlace')
+    expect(box.querySelectorAll('a[href^="https://wa.me/"]')).toHaveLength(1)
+    expect(link()).toContain('c'.repeat(64))
+  })
 })

@@ -1,12 +1,12 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { InvitationLink } from '@/components/plataforma/InvitationLink'
 import { inputClass, PrimaryButton } from '@/components/plataforma/ui'
+import type { Link } from '@/components/plataforma/InvitationLink'
 import type { PlatformClient } from '@/lib/platform-client'
 
 /** SF-1 · Alta de un cliente, sus locales y su dueño. La base crea todo o nada. */
-export function NewClient({ db, onCreated }: { db: PlatformClient; onCreated: () => void }) {
+export function NewClient({ db, onLink, onChanged }: { db: PlatformClient; onLink: (link: Link | null) => void; onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [client, setClient] = useState('')
   const [locations, setLocations] = useState([''])
@@ -14,7 +14,6 @@ export function NewClient({ db, onCreated }: { db: PlatformClient; onCreated: ()
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
-  const [created, setCreated] = useState<{ token: string; name: string } | null>(null)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -25,10 +24,10 @@ export function NewClient({ db, onCreated }: { db: PlatformClient; onCreated: ()
     try {
       const { data, error } = await db.rpc('platform_create_client', { p_client: client, p_locations: locations, p_owner_name: owner, p_owner_email: email })
       if (!error) {
-        setCreated({ token: data as string, name: owner.trim() })
+        onLink({ token: data as string, name: owner.trim() })
         setOpen(false); setClient(''); setLocations(['']); setOwner(''); setEmail('')
         setSending(false)
-        onCreated()
+        onChanged()
         return
       }
       if (error.code === 'P0001') problem = error.message
@@ -36,13 +35,12 @@ export function NewClient({ db, onCreated }: { db: PlatformClient; onCreated: ()
     } catch { /* queda el aviso de que no hubo respuesta */ }
     setError(problem)
     setSending(false)
-    onCreated()
+    onChanged()
   }
 
   return (
-    <div className="mb-6 space-y-4">
-      {created && <InvitationLink key={created.token} {...created} />}
-      {!open ? <PrimaryButton type="button" onClick={() => { setCreated(null); setOpen(true) }}>Nuevo cliente</PrimaryButton> : (
+    <div className="mb-6">
+      {!open ? <PrimaryButton type="button" onClick={() => { onLink(null); setOpen(true) }}>Nuevo cliente</PrimaryButton> : (
         <form onSubmit={submit} className="max-w-lg rounded-2xl border border-white/10 bg-white/[0.04] p-5">
           <label htmlFor="cliente" className="mb-1.5 block text-sm text-gray-300">Nombre del cliente</label>
           <input id="cliente" required maxLength={100} value={client} onChange={e => setClient(e.target.value)} className={`${inputClass} mb-4`} />

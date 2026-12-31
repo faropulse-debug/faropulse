@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse, type NextRequest } from 'next/server'
-import { readToken } from '@/lib/invitations'
+import { readToken, type InvitationRow } from '@/lib/invitations'
 
 /** Qué ofrece un enlace de invitación. No lo gasta. El código viene en el cuerpo, no en la dirección. */
 export async function POST(req: NextRequest) {
@@ -12,5 +12,7 @@ export async function POST(req: NextRequest) {
     console.error('[invitacion]', error.code)
     return NextResponse.json({ error: 'No se pudo comprobar' }, { status: 503 })
   }
-  return NextResponse.json(data ?? { estado: 'no_existe' })
+  const info: InvitationRow = { ...(data as InvitationRow | null ?? { estado: 'no_existe' as const }) }
+  delete info.correo
+  return NextResponse.json(info)
 }

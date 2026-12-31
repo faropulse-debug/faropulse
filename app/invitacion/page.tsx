@@ -15,15 +15,24 @@ const DEAD = {
 /** Donde llega quien recibe un enlace de invitación. */
 export default function InvitacionPage() {
   const [info, setInfo] = useState<InvitationInfo | 'cargando' | 'error' | 'listo'>('cargando')
+  /** El código de la invitación que se está viendo. Se acepta esa, aunque cambie la dirección. */
+  const [token, setToken] = useState('')
 
   const load = useCallback(() => {
     let cancelled = false
-    post('/api/invitacion', { token: window.location.hash.slice(1) })
+    const current = window.location.hash.slice(1)
+    post('/api/invitacion', { token: current })
       .then(res => { if (!res.ok) throw new Error(); return res.json() })
-      .then(data => { if (!cancelled) setInfo(data) }, () => { if (!cancelled) setInfo('error') })
+      .then(data => { if (!cancelled) { setToken(current); setInfo(data) } }, () => { if (!cancelled) setInfo('error') })
     return () => { cancelled = true }
   }, [])
-  useEffect(load, [load])
+  useEffect(() => {
+    let cancel = load()
+    // Otro enlace abierto en esta misma pestaña: se empieza de nuevo con ese.
+    const onHashChange = () => { cancel(); setInfo('cargando'); cancel = load() }
+    window.addEventListener('hashchange', onHashChange)
+    return () => { cancel(); window.removeEventListener('hashchange', onHashChange) }
+  }, [load])
 
   return (
     <main className="min-h-[100dvh] px-4 py-10" style={{ background: 'var(--color-bg-primary)' }}>
@@ -34,7 +43,7 @@ export default function InvitacionPage() {
         : info === 'error' ? <LoadError onRetry={() => { setInfo('cargando'); load() }}>No se pudo abrir la invitación. Revisá tu conexión.</LoadError>
         : info === 'listo' ? <Done>Listo, ya tenés acceso.</Done>
         : info.estado !== 'vigente' ? <Done>{DEAD[info.estado]}</Done>
-        : <Accept info={info} onDone={() => setInfo('listo')} />}
+        : <Accept key={token} token={token} info={info} onDone={() => setInfo('listo')} />}
     </main>
   )
 }
@@ -49,7 +58,8 @@ function Done({ children }: { children: string }) {
   )
 }
 
-function Accept({ info, onDone }: { info: Extract<InvitationInfo, { estado: 'vigente' }>; onDone: () => void }) {
+function Accept({ token, info, onDone }: { token: string; info: Extract<InvitationInfo, { estado: 'vigente' }>; onDone: () => void }) {
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState('')
@@ -62,7 +72,7 @@ function Accept({ info, onDone }: { info: Extract<InvitationInfo, { estado: 'vig
     setSending(true)
     setError('')
     try {
-      const res = await post('/api/invitacion/aceptar', { token: window.location.hash.slice(1), password })
+      const res = await post('/api/invitacion/aceptar', { token, correo: email, password })
       if (res.ok) { onDone(); return }
       setError((await res.json()).error)
     } catch {
@@ -78,8 +88,8 @@ function Accept({ info, onDone }: { info: Extract<InvitationInfo, { estado: 'vig
       <ul className="mb-5 space-y-1 text-sm">
         {info.locales.map(l => <li key={l.nombre}><span className="text-amber-400">{l.nombre}</span> · {ROLE_LABELS[l.rol]}</li>)}
       </ul>
-      <label htmlFor="correo" className="mb-1.5 block text-sm text-gray-300">Tu correo para ingresar</label>
-      <input id="correo" type="email" autoComplete="username" readOnly value={info.correo} className={`${inputClass} mb-4 text-gray-400`} />
+      <label htmlFor="correo" className="mb-1.5 block text-sm text-gray-300">Tu correo</label>
+      <input id="correo" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} className={`${inputClass} mb-4`} />
       <label htmlFor="clave" className="mb-1.5 block text-sm text-gray-300">{isNew ? `Elegí tu clave, de al menos ${MIN_PASSWORD} caracteres` : 'Ya tenés cuenta. Escribí tu clave de siempre'}</label>
       <input id="clave" type="password" required minLength={isNew ? MIN_PASSWORD : undefined} autoComplete={isNew ? 'new-password' : 'current-password'} value={password} onChange={e => setPassword(e.target.value)} className={`${inputClass} mb-4`} />
       {isNew && <>
