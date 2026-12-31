@@ -21,6 +21,8 @@ function totp(secret: string): string {
   return String((hash.readUInt32BE(hash[19] & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
 }
 
+const TENANT_B_ORG = '34c8a1d0-dd1a-4b41-bd87-00265a74b0a3'
+
 describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-6 · administrador de plataforma · STG', () => {
   let svc: SupabaseClient, admin: SupabaseClient, tenantB: { org: string; location: string }
   const users = {} as Record<'OWNER' | 'MANAGER' | 'B_OWNER', SupabaseClient>
@@ -47,7 +49,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-6 · administra
   beforeAll(async () => {
     assertStagingEnvironment()
     if (existsSync('.env.stg-test-users')) process.loadEnvFile('.env.stg-test-users')
-    tenantB = { org: process.env.QA_TENANT_B_ORG_ID!, location: process.env.QA_TENANT_B_LOCATION_ID! }
+    tenantB = { org: TENANT_B_ORG, location: process.env.QA_TENANT_B_LOCATION_ID! }
     svc = client(process.env.SUPABASE_SERVICE_ROLE_KEY!, 'svc')
     const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
     await Promise.all((['OWNER', 'MANAGER', 'B_OWNER'] as const).map(async who => {
