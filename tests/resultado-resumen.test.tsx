@@ -40,13 +40,18 @@ describe('PD-1 · el Resumen dice si el local ganó plata', () => {
     expect(await text(pnl('2026-01', -2500))).toContain('En enero de 2026 el local perdió $2.500.')
   })
   it('en cero, ni ganó ni perdió', async () => {
-    expect(await text(pnl('2026-01', -0.3))).toContain('el local no ganó ni perdió plata.')
+    expect(await text(pnl('2026-01', 0))).toContain('el local no ganó ni perdió plata.')
   })
-  it('sin P&L lo dice; uno sin ventas no cuenta', async () => {
-    const missing = 'Falta cargar el P&L. Sin él no se sabe si el local ganó plata.'
-    expect(await text([])).toBe(missing)
-    expect(await text(pnl('2026-11', 0, 0))).toBe(missing)
-    expect(await text([...pnl('2026-10', 10), ...pnl('2026-11', 0, 0)])).toContain('En octubre de 2026')
+  it('los centavos no cambian una pérdida por un empate', async () => {
+    expect(await text(pnl('2026-01', -0.3))).toContain('el local perdió menos de $1.')
+    expect(await text(pnl('2026-01', 0.3))).toContain('el local ganó menos de $1.')
+  })
+  it('sin P&L lo dice', async () => {
+    expect(await text([])).toBe('Falta cargar el P&L. Sin él no se sabe si el local ganó plata.')
+  })
+  it('un mes sin ventas y con gastos es una pérdida: no se muestra la ganancia de uno anterior', async () => {
+    expect(await text(pnl('2026-11', -200, 0))).toContain('En noviembre de 2026 el local perdió $200.')
+    expect(await text([...pnl('2026-10', 500), ...pnl('2026-11', -200, 0)])).toContain('En noviembre de 2026 el local perdió $200.')
   })
   it('si no se pudo leer, no dice que falta cargarlo', async () => {
     expect(await text([], true)).toBe('No pudimos leer el P&L. Recargá la página para volver a intentar.')
