@@ -72,10 +72,9 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: build
         run: npm run build
 
-      # Solo en PRs a main (gate de promoción), no en cada PR a develop:
-      # loguean 6 usuarios reales contra STG (owner x3 archivos + manager +
-      # encargado + staff) y agregan ~10s. Verificado estable: 3 corridas
-      # limpias en local (299/299) antes de activar esto en CI.
+      # Solo en PRs a main (gate de promoción), no en cada PR a develop: inician
+      # sesión con usuarios reales de STG. Corren todas las que se conectan a STG,
+      # sin lista a mano: la reconoce por su describe.runIf.
       - name: Integration Tests (STG)
         if: github.base_ref == 'main'
         env:
@@ -94,7 +93,7 @@ jobs:
           QA_B_OWNER_EMAIL: ${{ secrets.QA_B_OWNER_EMAIL }}
           QA_B_OWNER_PASSWORD: ${{ secrets.QA_B_OWNER_PASSWORD }}
           QA_TENANT_B_LOCATION_ID: ${{ secrets.QA_TENANT_B_LOCATION_ID }}
-        run: npx vitest run tests/cross-tenant.test.ts tests/role-gating.test.ts tests/documento-peso.test.ts tests/nav-gate.test.ts
+        run: npx vitest run $(grep -l "describe.runIf(" tests/*.test.ts)
 
   # Nombre de check nuevo, nunca agregado a required checks en branch
   # protection — no bloquea el merge por diseño (defensa en profundidad).
