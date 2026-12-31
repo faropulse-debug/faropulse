@@ -20,6 +20,8 @@ export async function POST(req: NextRequest) {
   if (!token) return answer(410, GONE)
   if (typeof body.correo !== 'string') return answer(400, 'Escribí tu correo.')
   if (typeof password !== 'string' || !password || password.length > 200) return answer(400, 'Escribí tu clave.')
+  // Antes de mirar si la cuenta existe: la respuesta es la misma en los dos casos.
+  if (password.length < MIN_PASSWORD) return answer(400, `La clave necesita al menos ${MIN_PASSWORD} caracteres. Si la tuya es más corta, cambiala con "no recuerdo mi clave".`)
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!
   const svc = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth })
@@ -41,11 +43,11 @@ export async function POST(req: NextRequest) {
       return answer(503, FAILED)
     }
     userId = signIn.data.user.id
-    // Cierra todas las sesiones de la cuenta: quien haya entrado antes en otro lado no llega al acceso nuevo.
+    // Cierra todas las sesiones de la cuenta: quien haya entrado antes en otro lado no llega al
+    // acceso nuevo. check_open_session() las rechaza desde este momento.
     const { error: open } = await db.auth.signOut({ scope: 'global' })
     if (open) { console.error('[invitacion/aceptar] sesiones', open.code); return answer(503, FAILED) }
   } else {
-    if (password.length < MIN_PASSWORD) return answer(400, `La clave necesita al menos ${MIN_PASSWORD} caracteres.`)
     const created = await svc.auth.admin.createUser({ email: info.correo, password, email_confirm: true })
     if (created.error) {
       if (created.error.code === 'weak_password') return answer(400, 'Esa clave es muy fácil de adivinar. Elegí otra.')
