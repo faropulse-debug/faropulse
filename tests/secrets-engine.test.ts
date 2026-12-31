@@ -36,6 +36,9 @@ describe('Secrets Engine (Motor Puro)', () => {
       expect(extractReferencedSecrets(yaml, 'respaldo.yml')).toEqual(['OTRO'])
       expect(extractReferencedSecrets(yaml, 'control.yml')).toEqual(['OTRO'])
       expect(extractReferencedSecrets(yaml, 'ci.yml')).toEqual(['OTRO', 'RESPALDO_DB_CLAVE'])
+      const escritura = 'A: ${{ secrets.ESCRITURA_DB_CLAVE }}\nB: ${{ secrets.PUBLICAR_LLAVE }}'
+      expect(extractReferencedSecrets(escritura, 'publicar.yml')).toEqual([])
+      expect(extractReferencedSecrets(escritura, 'ci.yml')).toEqual(['ESCRITURA_DB_CLAVE', 'PUBLICAR_LLAVE'])
     })
 
     it('retorna array vacio si no hay secrets', () => {
