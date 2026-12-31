@@ -3,23 +3,26 @@
 import { useState, useEffect } from 'react'
 import { getSupabase } from '@/lib/supabase'
 import { closeSession } from '@/lib/session'
-import type { AuthChangeEvent } from '@supabase/supabase-js'
+import type { Session } from '@supabase/supabase-js'
+import { MIN_PASSWORD } from '@/lib/invitations'
 
 export default function ResetPasswordPage() {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [ready, setReady] = useState(false)
+  const [link, setLink] = useState<'verificando' | 'listo' | 'invalido'>('verificando')
 
   useEffect(() => {
-    // Supabase exchanges the token from the URL hash and fires this event
-    const { data: { subscription } } = getSupabase().auth.onAuthStateChange((event: AuthChangeEvent) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setReady(true)
-      }
-    })
-    return () => subscription.unsubscribe()
+    // El enlace trae un código que la librería cambia por una sesión al iniciar, y lo saca de la
+    // dirección solo si salió bien. No avisa que era una recuperación, así que se mira eso.
+    let cancelled = false
+    const code = () => new URLSearchParams(window.location.search).has('code')
+    const arrived = code()
+    getSupabase().auth.getSession()
+      .then(({ data }: { data: { session: Session | null } }) => { if (!cancelled) setLink(arrived && data.session && !code() ? 'listo' : 'invalido') })
+      .catch(() => { if (!cancelled) setLink('invalido') })
+    return () => { cancelled = true }
   }, [])
 
   async function handleSubmit(e: React.FormEvent) {
@@ -30,8 +33,8 @@ export default function ResetPasswordPage() {
       setError('Las contraseñas no coinciden.')
       return
     }
-    if (password.length < 6) {
-      setError('La contraseña debe tener al menos 6 caracteres.')
+    if (password.length < MIN_PASSWORD) {
+      setError(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`)
       return
     }
 
@@ -46,7 +49,19 @@ export default function ResetPasswordPage() {
     }
   }
 
-  if (!ready) {
+  if (link === 'invalido') {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-gray-950 px-4">
+        <div role="alert" className="max-w-sm text-center space-y-3">
+          <p className="text-white">Este enlace no sirve o ya venció.</p>
+          <p className="text-gray-400 text-sm">Pedí otro y abrilo en el mismo navegador donde lo pediste.</p>
+          <a href="/forgot-password" className="inline-flex min-h-11 items-center text-amber-500 underline">Pedir otro enlace</a>
+        </div>
+      </main>
+    )
+  }
+
+  if (link === 'verificando') {
     return (
       <main className="min-h-screen flex items-center justify-center bg-gray-950">
         <div className="text-center space-y-3">
@@ -74,7 +89,7 @@ export default function ResetPasswordPage() {
               onChange={e => setPassword(e.target.value)}
               required
               className="w-full bg-gray-800 text-white rounded-lg px-4 py-2.5 outline-none focus:ring-2 focus:ring-amber-500 placeholder-gray-600"
-              placeholder="Mínimo 6 caracteres"
+              placeholder={`Mínimo ${MIN_PASSWORD} caracteres`}
             />
           </div>
 

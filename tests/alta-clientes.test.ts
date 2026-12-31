@@ -115,10 +115,13 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-1 · alta de cl
     // Ni el correo ni si ya tiene cuenta se le dicen a quien abre el enlace.
     expect(Object.keys((await llamar(verInvitacion, { token })).body).sort()).toEqual(['cliente', 'estado', 'locales', 'nombre'])
     const antes = anon('sesion-anterior')
-    expect((await antes.auth.signInWithPassword({ email: correo('ana'), password: CLAVE })).error).toBeNull()
+    const permisoAnterior = (await antes.auth.signInWithPassword({ email: correo('ana'), password: CLAVE })).data.session!.access_token
     expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: 'otra-clave-cualquiera' })).toMatchObject({ status: 401 })
     expect(await llamar(aceptarInvitacion, { token, correo: correo('ana'), password: CLAVE })).toMatchObject({ status: 200 })
     // Una sesión abierta antes en otro lado no se puede renovar.
+    // Y su permiso, que todavía no venció, ya no lee nada.
+    const cerrada = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/memberships?select=role`, { headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, Authorization: `Bearer ${permisoAnterior}` } })
+    expect(cerrada.status).toBe(401)
     expect((await antes.auth.refreshSession()).error).not.toBeNull()
     const { data } = await svc.from('profiles').select('memberships(role)').eq('email', correo('ana')).single()
     expect(data!.memberships).toHaveLength(3)

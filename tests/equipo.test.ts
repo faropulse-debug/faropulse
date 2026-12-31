@@ -79,6 +79,19 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-2 · el dueño 
     expect((await invitar(db.duena, correo('eva'), [[local.centro, 'manager']])).error?.message).toBe('Esa persona ya tiene acceso a: Centro.')
   }, 30_000)
 
+  it('una clave corta recibe la misma respuesta, haya cuenta o no', async () => {
+    const corta = async (email: string) => {
+      const token = must(await invitar(db.duena, email, [[local.norte, 'staff']])) as string
+      const res = await llamar(aceptarInvitacion, { token, correo: email, password: 'corta' })
+      const { id } = (await equipo()).pendientes.find(p => p.correo === email)!
+      must(await db.duena.rpc('team_cancel_invitation', { p_invitation_id: id }))
+      return res
+    }
+    const conCuenta = await corta(correo('vecino'))
+    expect(conCuenta).toMatchObject({ status: 400 })
+    expect(await corta(correo('nadie'))).toEqual(conCuenta)
+  }, 30_000)
+
   it('nadie da más de lo que tiene', async () => {
     const intentos = await Promise.all([
       invitar(db.duena, correo('x'), [[local.centro, 'owner']]),
@@ -112,14 +125,13 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-2 · el dueño 
 
   it('si quien invitó deja de ser dueño, su enlace no sirve', async () => {
     const token = must(await invitar(db.socio, correo('tres'), [[local.centro, 'manager']])) as string
-    const poner = (is_active: boolean) => svc.from('memberships').update({ is_active }).eq('user_id', ids.socio)
-    must(await poner(false))
+    must(await svc.from('memberships').update({ role: 'staff' }).eq('user_id', ids.socio))
     expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'vencida' })
     expect(await aceptar(token, correo('tres'))).toMatchObject({ status: 410 })
     expect((await svc.from('profiles').select('id').eq('email', correo('tres'))).data).toEqual([])
 
     // Aunque vuelva a ser dueño, el enlace viejo sigue muerto.
-    must(await poner(true))
+    must(await svc.from('memberships').update({ role: 'owner' }).eq('user_id', ids.socio))
     expect((await llamar(verInvitacion, { token })).body).toEqual({ estado: 'vencida' })
     expect(await aceptar(token, correo('tres'))).toMatchObject({ status: 410 })
 
@@ -139,6 +151,13 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-2 · el dueño 
     expect(await aceptar(dos, correo('cinco'))).toEqual({ status: 409, body: { error: 'Ya tenés acceso a: Centro. Pedile a quien te invitó que haga el cambio.' } })
     expect((await llamar(verInvitacion, { token: dos })).body.estado).toBe('vigente')
     expect(await aceptar(uno, correo('cuatro'))).toMatchObject({ status: 200 })
+
+    // Con un local ocupado y otro libre, no se da ninguno de los dos.
+    const ambos = must(await invitar(db.duena, correo('siete'), [[local.centro, 'manager'], [local.norte, 'manager']])) as string
+    const siete = (await svc.auth.admin.createUser({ email: correo('siete'), password: CLAVE, email_confirm: true })).data.user!.id
+    must(await svc.from('memberships').insert({ user_id: siete, org_id: orgs[0], location_id: local.centro, role: 'staff', is_active: true }))
+    expect(await aceptar(ambos, correo('siete'))).toMatchObject({ status: 409 })
+    expect((await svc.from('memberships').select('location_id, role').eq('user_id', siete)).data).toEqual([{ location_id: local.centro, role: 'staff' }])
 
     // Corregir el correo por el de alguien que ya está tampoco pasa.
     must(await invitar(db.duena, correo('seis'), [[local.norte, 'manager']]))
