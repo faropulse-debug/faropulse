@@ -111,6 +111,21 @@ it.each<[string, typeof FAILED | { error: null }, Answer, boolean]>([
   expect(sent().filter(e => e.event === 'error_sesion')).toEqual(isError ? [{ ...ERROR, location_id: 'l1', detail: 'sesion' }] : [])
 })
 
+it('S2-16 · el reintento de una carga anterior no consume la medición del ingreso nuevo', async () => {
+  sessionStorage.setItem('faro_login_at', String(Date.now() - 5000))
+  answer = EXPIRED
+  const newLogin = String(Date.now())
+  refreshSession.mockImplementationOnce(async () => {
+    sessionStorage.setItem('faro_login_at', newLogin)
+    answer = { data: [{ ventas: 1 }], error: null }
+    return { error: null }
+  })
+  await render(<DashboardPage />)
+  expect(refreshSession).toHaveBeenCalled()
+  expect(sent().filter(e => e.event === 'primer_numero')).toEqual([])
+  expect(sessionStorage.getItem('faro_login_at')).toBe(newLogin)
+})
+
 async function login() {
   await render(<LoginPage />)
   const type = (selector: string, value: string) => {

@@ -97,8 +97,7 @@ function isAuthError(result: PromiseSettledResult<any>): boolean {
 }
 
 // Runs all 12 RPCs concurrently — extracted so the load() function can retry on auth error.
-function runAllRPCs(locationId: string) {
-  const onFirstNumber = firstNumberTimer(locationId)
+function runAllRPCs(locationId: string, onFirstNumber: () => void) {
   return Promise.allSettled([
     getSupabase().rpc('get_ventas_semana',         { p_location_id: locationId }),
     getSupabase().rpc('get_ventas_semanales',      { p_location_id: locationId }),
@@ -142,11 +141,13 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
       setIsLoading(true)
     }
     setError(null)
+    // Se toman al empezar: durante la espera o el reintento puede haber entrado otra persona.
     const user = getUsageUser()
+    const onFirstNumber = firstNumberTimer(locationId)
 
     try {
       // allSettled: each RPC resolves independently — one failure never kills the rest.
-      let results = await runAllRPCs(locationId)
+      let results = await runAllRPCs(locationId, onFirstNumber)
 
       // Auto-recovery: if any RPC returned an auth error (JWT expired / 401),
       // call refreshSession() to force a new JWT from @supabase/ssr,
@@ -154,7 +155,7 @@ export function useDashboardData(locationId: string): UseDashboardDataReturn {
       if (results.some(isAuthError)) {
         logger.warn('[useDashboardData] auth error detectado — refresh de sesión + reintento')
         const { error: refreshError } = await getSupabase().auth.refreshSession()
-        results = await runAllRPCs(locationId)
+        results = await runAllRPCs(locationId, onFirstNumber)
         // Sin renovar la sesión, el reintento puede volver vacío en vez de con error.
         const isEmpty = results.every(r => r.status === 'rejected' || !r.value?.data?.length)
         if (results.some(isAuthError) || (refreshError && isEmpty)) {
