@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useDashboardDataCtx } from '@/providers/DashboardDataProvider'
 import { PNL_VIEW_ROLES } from '@/lib/authz'
 import { fmtPeso } from '@/lib/format'
-import { lastPnlResult, missingPnlMonths } from '@/lib/pnl/resultado'
+import { lastPnlResult, missingPnlMonths, monthRanges } from '@/lib/pnl/resultado'
 
 const monthName = (periodo: string) => {
   const [year, month] = periodo.split('-').map(Number)
@@ -12,9 +12,8 @@ const monthName = (periodo: string) => {
 }
 
 const missingText = (months: string[]) => {
-  if (months.length === 1) return `Falta cargar el P&L de ${monthName(months[0])}.`
-  if (months.length > 6) return `Falta cargar el P&L de ${months.length} meses cerrados, entre ${monthName(months[0])} y ${monthName(months.at(-1)!)}.`
-  return `Falta cargar el P&L de ${new Intl.ListFormat('es-AR').format(months.map(monthName))}.`
+  const ranges = monthRanges(months).map(([from, to]) => from === to ? monthName(from) : `${monthName(from)} a ${monthName(to)}`)
+  return `Falta cargar el P&L de ${new Intl.ListFormat('es-AR').format(ranges)}.`
 }
 
 /** PD-1 y PD-2 · Si el local ganó plata, según el último P&L cargado, y qué meses faltan. */
@@ -24,7 +23,7 @@ export function ResultadoPnL() {
   if (!role || !PNL_VIEW_ROLES.includes(role) || isLoading || !data) return null
 
   const last = lastPnlResult(data.financialResults)
-  const missing = missingPnlMonths(data.financialResults)
+  const missing = missingPnlMonths(data.financialResults, data.ventasMensuales.map(v => v.mes))
   const amount = last?.resultado ?? 0
   const shown = Math.abs(amount) < 1 ? 'menos de $1' : fmtPeso(Math.round(Math.abs(amount)))
   const color = amount > 0 ? '#5a8a3c' : amount < 0 ? '#b0413a' : '#f5820a'

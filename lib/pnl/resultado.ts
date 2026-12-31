@@ -12,12 +12,12 @@ export function lastPnlResult(rows: FinancialResult[]): { periodo: string; resul
 }
 
 /**
- * Los meses cerrados sin P&L, desde el primero que se cargó. Un mes sin ventas también falta:
- * los gastos fijos corren igual. El mes en curso todavía no cerró, y no se pide.
+ * Los meses cerrados sin P&L, desde el primero con P&L o con ventas. Un mes sin ventas también
+ * falta: los gastos fijos corren igual. El mes en curso todavía no cerró, y no se pide.
  */
-export function missingPnlMonths(rows: FinancialResult[], now = new Date()): string[] {
+export function missingPnlMonths(rows: FinancialResult[], salesMonths: string[], now = new Date()): string[] {
   const loaded = new Set(rows.filter(r => r.concepto === 'RESULTADO_NETO').map(r => r.periodo))
-  const first = [...loaded].sort()[0]
+  const first = [...loaded, ...salesMonths].sort()[0]
   if (!first) return []
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit' }).formatToParts(now)
   const part = (type: string) => parts.find(p => p.type === type)!.value
@@ -31,4 +31,16 @@ export function missingPnlMonths(rows: FinancialResult[], now = new Date()): str
     p = `${year}-${String(month).padStart(2, '0')}`
   }
   return missing
+}
+
+/** Agrupa meses seguidos: [desde, hasta] de cada tramo. */
+export function monthRanges(months: string[]): [string, string][] {
+  const index = (p: string) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5))
+  const ranges: [string, string][] = []
+  for (const p of months) {
+    const last = ranges.at(-1)
+    if (last && index(p) === index(last[1]) + 1) last[1] = p
+    else ranges.push([p, p])
+  }
+  return ranges
 }

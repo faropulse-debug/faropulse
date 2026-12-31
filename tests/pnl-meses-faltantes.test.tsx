@@ -15,27 +15,30 @@ const dia = (iso: string) => new Date(iso)
 
 describe('PD-2 · meses cerrados sin P&L', () => {
   it('cuenta los huecos y los del final, no el mes en curso', () => {
-    expect(missingPnlMonths([fila('2026-10'), fila('2026-08')], dia('2026-12-15T12:00:00Z'))).toEqual(['2026-09', '2026-11'])
+    expect(missingPnlMonths([fila('2026-10'), fila('2026-08')], [], dia('2026-12-15T12:00:00Z'))).toEqual(['2026-09', '2026-11'])
   })
   it('cruza de un año a otro', () => {
-    expect(missingPnlMonths([fila('2025-11')], dia('2026-02-10T12:00:00Z'))).toEqual(['2025-12', '2026-01'])
+    expect(missingPnlMonths([fila('2025-11')], [], dia('2026-02-10T12:00:00Z'))).toEqual(['2025-12', '2026-01'])
   })
   it('el mes cierra a la medianoche de Argentina', () => {
-    expect(missingPnlMonths([fila('2026-11')], dia('2027-01-01T02:59:00Z'))).toEqual([])
-    expect(missingPnlMonths([fila('2026-11')], dia('2027-01-01T03:00:00Z'))).toEqual(['2026-12'])
+    expect(missingPnlMonths([fila('2026-11')], [], dia('2027-01-01T02:59:00Z'))).toEqual([])
+    expect(missingPnlMonths([fila('2026-11')], [], dia('2027-01-01T03:00:00Z'))).toEqual(['2026-12'])
   })
   it('un mes con filas pero sin resultado también falta', () => {
-    expect(missingPnlMonths([fila('2026-09'), fila('2026-10', 'VENTAS_NOCHE')], dia('2026-11-05T12:00:00Z'))).toEqual(['2026-10'])
+    expect(missingPnlMonths([fila('2026-09'), fila('2026-10', 'VENTAS_NOCHE')], [], dia('2026-11-05T12:00:00Z'))).toEqual(['2026-10'])
   })
-  it('al día, o sin ningún P&L, no lista meses', () => {
-    expect(missingPnlMonths([fila('2026-11'), fila('2026-12')], dia('2026-12-15T12:00:00Z'))).toEqual([])
-    expect(missingPnlMonths([], dia('2026-12-15T12:00:00Z'))).toEqual([])
+  it('pide también los meses con ventas anteriores al primer P&L', () => {
+    expect(missingPnlMonths([fila('2026-11')], ['2026-09', '2026-11', '2026-12'], dia('2026-12-15T12:00:00Z'))).toEqual(['2026-09', '2026-10'])
+  })
+  it('al día, o sin nada cargado, no lista meses', () => {
+    expect(missingPnlMonths([fila('2026-11'), fila('2026-12')], [], dia('2026-12-15T12:00:00Z'))).toEqual([])
+    expect(missingPnlMonths([], [], dia('2026-12-15T12:00:00Z'))).toEqual([])
   })
 })
 
 describe('PD-2 · el aviso al lado del resultado', () => {
   const text = async (...periodos: string[]) => {
-    ctx = { data: { financialResults: periodos.map(p => fila(p)), financialResultsFailed: false }, isLoading: false }
+    ctx = { data: { financialResults: periodos.map(p => fila(p)), financialResultsFailed: false, ventasMensuales: [] }, isLoading: false }
     const box = document.createElement('div'), r = createRoot(box)
     await act(async () => r.render(<ResultadoPnL />))
     const shown = box.textContent
@@ -49,8 +52,8 @@ describe('PD-2 · el aviso al lado del resultado', () => {
     expect(await text('2026-10')).toContain('Falta cargar el P&L de noviembre de 2026.')
     expect(await text('2026-08', '2026-10')).toContain('Falta cargar el P&L de septiembre de 2026 y noviembre de 2026.')
   })
-  it('si son muchos, dice cuántos y entre cuáles', async () => {
-    expect(await text('2026-01')).toContain('Falta cargar el P&L de 10 meses cerrados, entre febrero de 2026 y noviembre de 2026.')
+  it('agrupa los seguidos sin perder ningún hueco', async () => {
+    expect(await text('2026-01', '2026-03', '2026-10')).toContain('Falta cargar el P&L de febrero de 2026, abril de 2026 a septiembre de 2026 y noviembre de 2026.')
   })
   it('al día no avisa nada', async () => {
     expect(await text('2026-11')).not.toContain('Falta')
@@ -62,7 +65,18 @@ describe('leer el P&L entero', () => {
   it('junta las páginas sin repetir ni perder filas', async () => {
     const page = vi.fn(async (from: number, to: number) => ({ data: todas.slice(from, to + 1), error: null }))
     expect((await readAllPnl(page)).data).toEqual(todas)
-    expect(page.mock.calls).toEqual([[0, 999], [1000, 1999], [2000, 2999]])
+    expect(page.mock.calls.slice(0, 3)).toEqual([[0, 999], [1000, 1999], [2000, 2999]])
+  })
+  it('si alguien guarda a mitad de la lectura, vuelve a leer: nunca mezcla', async () => {
+    let base = todas, pedidos = 0
+    const nuevas = todas.map(f => ({ ...f, monto: 99 }))
+    const page = async (from: number, to: number) => { if (++pedidos === 2) base = nuevas; return { data: base.slice(from, to + 1), error: null } }
+    expect((await readAllPnl(page)).data).toEqual(nuevas)
+  })
+  it('si no para de cambiar, falla en vez de mostrar una mezcla', async () => {
+    let n = 0
+    const page = async (from: number, to: number) => { n++; return { data: todas.map(f => ({ ...f, monto: n })).slice(from, to + 1), error: null } }
+    expect(await readAllPnl(page)).toMatchObject({ data: null, error: expect.anything() })
   })
   it('si falla una página, falla todo', async () => {
     const page = async (from: number, to: number) => from === 0 ? { data: todas.slice(from, to + 1), error: null } : { data: null, error: { code: 'X' } }
