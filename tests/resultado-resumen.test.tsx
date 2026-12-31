@@ -18,7 +18,7 @@ const pnl = (periodo: string, resultado: number, ventas = 1000): FinancialResult
 describe('PD-1 · el Resumen dice si el local ganó plata', () => {
   let container: HTMLElement
   const text = async (rows: FinancialResult[], failed = false) => {
-    ctx = { data: { financialResults: rows, financialResultsFailed: failed }, isLoading: false }
+    ctx = { data: { financialResults: rows, financialResultsFailed: failed, ventasMensuales: [] }, isLoading: false }
     const root = createRoot(container)
     await act(async () => root.render(<ResultadoPnL />))
     const shown = container.textContent
@@ -27,10 +27,12 @@ describe('PD-1 · el Resumen dice si el local ganó plata', () => {
   }
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    // Fija: con el paso de los meses aparecería el aviso de P&L sin cargar.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T12:00:00Z') })
     role = 'owner'
     container = document.createElement('div')
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
   it('usa el último P&L cargado, venga en el orden que venga, y muestra su mes', async () => {
     expect(await text([...pnl('2026-11', 1234567.4), ...pnl('2026-10', -5)]))
