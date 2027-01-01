@@ -17,7 +17,7 @@ let factors: Factor[], calls: string[], next: number, isAdmin: boolean | 'falla'
 /** Espera o respuesta forzada para un pedido, por su nombre. */
 let hold: Record<string, Promise<Response | void>>
 let validTokens: Set<string>
-let duenos: object[] = []
+let duenos: object[] = [], enlaces: object[] = []
 let pendientes: object[], alta: { status: number; body: unknown }, ultimaAlta: unknown
 const TOKEN = 'a'.repeat(64)
 
@@ -58,9 +58,10 @@ async function server(input: string | URL | Request, init: RequestInit = {}): Pr
       factors = factors.map(f => f.id === id ? { ...f, status: 'verified' } : f)
       return json(200, session('aal2'))
     case 'POST /rest/v1/rpc/platform_pending_owners': return aal2() ? json(200, pendientes) : json(403, { code: '42501' })
+    case 'POST /rest/v1/rpc/platform_password_links': return aal2() ? json(200, enlaces) : json(403, { code: '42501' })
     case 'POST /rest/v1/rpc/platform_owners': return aal2() ? json(200, duenos) : json(403, { code: '42501' })
     case 'POST /rest/v1/rpc/platform_remove_owner': case 'POST /rest/v1/rpc/platform_invite_owner': case 'POST /rest/v1/rpc/platform_cancel_owner_invitation':
-    case 'POST /rest/v1/rpc/platform_create_client': case 'POST /rest/v1/rpc/platform_renew_owner_link':
+    case 'POST /rest/v1/rpc/platform_create_password_link': case 'POST /rest/v1/rpc/platform_create_client': case 'POST /rest/v1/rpc/platform_renew_owner_link':
       ultimaAlta = body
       return json(alta.status, alta.body)
     case 'POST /rest/v1/rpc/platform_client_status': return aal2() && validTokens.has(token) ? json(200, [ROW]) : json(403, { code: '42501' })
@@ -96,7 +97,7 @@ const stored = () => [document.cookie, ...Object.keys(localStorage), ...Object.k
 
 beforeEach(() => {
   factors = []; calls = []; next = 1; isAdmin = true; hold = {}; validTokens = new Set()
-  duenos = []; pendientes = []; alta = { status: 200, body: TOKEN }; ultimaAlta = null
+  duenos = []; enlaces = []; pendientes = []; alta = { status: 200, body: TOKEN }; ultimaAlta = null
   localStorage.clear(); sessionStorage.clear()
   vi.stubGlobal('fetch', vi.fn(server))
 })
@@ -307,5 +308,21 @@ describe('SF-1 · alta de un cliente', () => {
     await click('Sí, quitar')
     expect(ultimaAlta).toEqual({ p_location_id: 'l1', p_user_id: 'u1' })
     expect(text()).toContain('Es la única persona dueña de ese local.')
+  })
+
+  it('SF-17: genera un enlace para la clave, dice de quién es y muestra el registro', async () => {
+    enlaces = [{ id: 'k1', fecha: '2026-12-31T15:00:00Z', persona: 'Leo', correo: 'leo@demo.test', quien: 'admin@faropulse.test', estado: 'usado' }]
+    alta = { status: 200, body: { token: TOKEN, nombre: 'Eva', correo: 'eva@demo.test', locales: 'Grupo Demo: Centro' } }
+    await adentro()
+    expect(text()).toContain('Leo'); expect(text()).toContain('Ya lo usó'); expect(text()).toContain('Lo generó admin@faropulse.test')
+    await fill('#correo-clave', 'eva@demo.test'); await click('Generar enlace de clave')
+    expect(ultimaAlta).toEqual({ p_email: 'eva@demo.test' })
+    expect(text()).toContain('Eva · eva@demo.test · Grupo Demo: Centro')
+    expect(box.querySelector<HTMLInputElement>('[aria-label="Enlace para la clave"]')!.value).toBe(`${window.location.origin}/clave#${TOKEN}`)
+    expect(decodeURIComponent(box.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')!.href)).toContain('vence en 24 horas')
+    alta = { status: 400, body: { code: 'P0001', message: 'No hay una cuenta con ese correo.' } }
+    await fill('#correo-clave', 'nadie@demo.test'); await click('Generar enlace de clave')
+    expect(text()).toContain('No hay una cuenta con ese correo.')
+    expect(box.querySelector('[aria-label="Enlace para la clave"]')).toBeNull()
   })
 })

@@ -6,6 +6,7 @@ import type { PlatformClient } from '@/lib/platform-client'
 import { enrollDevice, listDevices, type Enrollment } from '@/lib/platform-mfa'
 import { ClientStatus } from '@/components/plataforma/ClientStatus'
 import { CodeForm } from '@/components/plataforma/CodeForm'
+import { PasswordLinks } from '@/components/plataforma/PasswordLinks'
 import { Devices } from '@/components/plataforma/Devices'
 import { SignInForm } from '@/components/plataforma/SignInForm'
 import { Loading, LoadError } from '@/components/plataforma/ui'
@@ -97,6 +98,6 @@ function Steps({ db, onRestart }: { db: PlatformClient; onRestart: () => void })
       />
     )
     case 'codigo':   return <CodeForm db={db} title="Ingresá tu código" notice={notice} factorIds={step.factorIds} onVerified={() => setStep({ name: 'adentro' })} onExpired={() => again()} />
-    case 'adentro':  return <div className="space-y-10"><ClientStatus db={db} /><Devices db={db} onChanged={onRestart} /></div>
+    case 'adentro':  return <div className="space-y-10"><ClientStatus db={db} /><PasswordLinks db={db} /><Devices db={db} onChanged={onRestart} /></div>
   }
 }

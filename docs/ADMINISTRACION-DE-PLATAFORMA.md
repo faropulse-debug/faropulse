@@ -17,3 +17,10 @@ aceptan su token en `Authorization`. No hace falta guardar la sesión en el nave
 2. **Sin ninguno:** quien administra el proyecto de Supabase abre Authentication → Users, elige la
    cuenta y quita sus factores de MFA. El próximo ingreso pide la clave y activa un dispositivo
    nuevo. Antes hay que confirmar por otra vía que el pedido es de esa persona.
+
+## Si alguien olvida su clave
+En **Claves olvidadas**, escribir el correo con el que ingresa y mandarle el enlace por WhatsApp. Sirve
+una sola vez, vence en 24 horas y generar otro anula el anterior. Antes hay que confirmar que quien lo
+pide es esa persona. Al usarlo se cierran todas sus sesiones. Queda registro de quién lo generó y si se
+usó. El dueño no puede generarlo: esa persona puede tener acceso a otro cliente. La clave de una cuenta
+administradora no se cambia así.

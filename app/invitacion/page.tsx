@@ -1,11 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
+import { LinkDone, LinkPage } from '@/components/LinkPage'
 import { inputClass, Loading, LoadError, PrimaryButton } from '@/components/plataforma/ui'
+import { post, useLinkInfo } from '@/hooks/useLinkInfo'
 import { MIN_PASSWORD, type InvitationInfo } from '@/lib/invitations'
 import { ROLE_LABELS } from '@/lib/role-labels'
 
-const post = (url: string, body: object) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const DEAD = {
   usada: 'Este enlace ya se usó. Si ya creaste tu clave, ingresá con ella.',
   vencida: 'Este enlace venció. Pedile uno nuevo a quien te invitó.',
@@ -14,49 +15,17 @@ const DEAD = {
 
 /** Donde llega quien recibe un enlace de invitación. */
 export default function InvitacionPage() {
-  const [info, setInfo] = useState<InvitationInfo | 'cargando' | 'error' | 'listo'>('cargando')
-  /** El código de la invitación que se está viendo. Se acepta esa, aunque cambie la dirección. */
-  const [token, setToken] = useState('')
-
-  const load = useCallback(() => {
-    let cancelled = false
-    const current = window.location.hash.slice(1)
-    post('/api/invitacion', { token: current })
-      .then(res => { if (!res.ok) throw new Error(); return res.json() })
-      .then(data => { if (!cancelled) { setToken(current); setInfo(data) } }, () => { if (!cancelled) setInfo('error') })
-    return () => { cancelled = true }
-  }, [])
-  /** Descarta la consulta en curso: vale solo la última. */
-  const cancel = useRef(() => {})
-  const restart = useCallback(() => { cancel.current(); setInfo('cargando'); cancel.current = load() }, [load])
-  useEffect(() => {
-    cancel.current = load()
-    // Otro enlace abierto en esta misma pestaña: se empieza de nuevo con ese.
-    window.addEventListener('hashchange', restart)
-    return () => { cancel.current(); window.removeEventListener('hashchange', restart) }
-  }, [load, restart])
-
+  const { info, token, restart } = useLinkInfo<InvitationInfo>('/api/invitacion')
+  /** El código recién aceptado. */
+  const [done, setDone] = useState('')
   return (
-    <main className="min-h-[100dvh] px-4 py-10" style={{ background: 'var(--color-bg-primary)' }}>
-      <h1 className="mb-8 text-center text-xl font-semibold tracking-wide" style={{ fontFamily: 'var(--font-display)' }}>
-        FARO<span style={{ color: 'var(--color-accent-primary)' }}>PULSE</span>
-      </h1>
+    <LinkPage>
       {info === 'cargando' ? <Loading />
         : info === 'error' ? <LoadError onRetry={restart}>No se pudo abrir la invitación. Revisá tu conexión.</LoadError>
-        : info === 'listo' ? <Done>Listo, ya tenés acceso.</Done>
-        : info.estado !== 'vigente' ? <Done>{DEAD[info.estado]}</Done>
-        : <Accept key={token} token={token} info={info} onDone={() => { if (window.location.hash.slice(1) === token) setInfo('listo') }} />}
-    </main>
-  )
-}
-
-function Done({ children }: { children: string }) {
-  return (
-    <div className="text-center">
-      <p role="status" className="mb-6 text-gray-200">{children}</p>
-      {/* Recarga entera: el ingreso empieza sin nada de esta página. */}
-      <a href="/login" className="inline-flex min-h-11 items-center rounded-lg bg-amber-500 px-5 font-medium text-gray-950 hover:bg-amber-400">Ingresar</a>
-    </div>
+        : done === token && token ? <LinkDone>Listo, ya tenés acceso.</LinkDone>
+        : info.estado !== 'vigente' ? <LinkDone>{DEAD[info.estado]}</LinkDone>
+        : <Accept key={token} token={token} info={info} onDone={() => setDone(token)} />}
+    </LinkPage>
   )
 }
 
