@@ -243,8 +243,8 @@ export default function PnlPage() {
   const computed = useMemo(() => computePnL(parsed), [parsed])
 
   const canSave = periodo !== '' && !!locationId && parsed.ventas_salon > 0 && status !== 'syncing'
-    // Sin saber las del local, guardar en 0 daría una ganancia de más.
-    && (configStatus === 'ready' || !!regaliasEdit)
+    // Vacías contarían como 0, y la ganancia daría de más.
+    && regalias.trim() !== ''
 
   async function handleSave() {
     if (!canSave) return
@@ -381,7 +381,7 @@ export default function PnlPage() {
             <SectionTitle>Regalías</SectionTitle>
             <div style={{ maxWidth: 200 }}>
               <NumInput label="% Regalías" value={regalias} onChange={setRegaliasEdit} disabled={isBusy} />
-              {configStatus === 'error' && <p role="alert" style={{ color: AMBER, fontSize: '0.75rem', marginTop: 6 }}>No se pudieron cargar las regalías de este local. Escribilas, aunque sean 0.</p>}
+              {configStatus !== 'loading' && regalias.trim() === '' && <p role="status" style={{ color: AMBER, fontSize: '0.75rem', marginTop: 6 }}>Si no pagás regalías, escribí 0.</p>}
             </div>
           </CardShell>
 
