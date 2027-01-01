@@ -44,3 +44,14 @@ export function monthRanges(months: string[]): [string, string][] {
   }
   return ranges
 }
+
+/** 'YYYY-MM' → "diciembre de 2026". */
+export const monthName = (periodo: string) => {
+  const [year, month] = periodo.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+export const missingText = (months: string[]) => {
+  const ranges = monthRanges(months).map(([from, to]) => from === to ? monthName(from) : `${monthName(from)} a ${monthName(to)}`)
+  return `Falta cargar el P&L de ${new Intl.ListFormat('es-AR').format(ranges)}.`
+}

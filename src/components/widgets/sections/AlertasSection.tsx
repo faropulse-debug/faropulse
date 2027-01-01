@@ -3,6 +3,7 @@
 import { useMemo }                       from 'react'
 import { SectionLabel }                  from '@/components/dashboard/SectionLabel'
 import { fmtPct, fmtMillones } from '@/lib/format'
+import { lastPnlResult, missingPnlMonths, missingText, monthName } from '@/lib/pnl/resultado'
 import { type BusinessConfigLookup } from '@/lib/business-config'
 import { useBusinessConfig, type ConfigLoadStatus } from '@/hooks/useBusinessConfig'
 import { useDashboardDataCtx }           from '@/providers/DashboardDataProvider'
@@ -123,6 +124,7 @@ function computeInsights(
   diaSemana: VentaDiaSemana[],
   businessConfig: BusinessConfigLookup,
   configStatus: ConfigLoadStatus,
+  pnl: { lastMonth: string | null; missing: string[]; salesFailed: boolean },
 ): Insight[] {
   const periods = Array.from(pivot.keys()).sort()
   if (periods.length === 0) return []
@@ -357,18 +359,38 @@ function computeInsights(
     const recuperoPct  = (rnTotal / inversion) * 100
     const faltante     = inversion - rnTotal
     const mesesRest    = avgMensual > 0 && faltante > 0 ? Math.ceil(faltante / avgMensual) : null
+    const until = pnl.lastMonth ? ` P&L cargado hasta ${monthName(pnl.lastMonth)}.` : ''
+    // Con meses sin cargar el promedio es de otra cantidad de meses: el plazo saldría mal.
+    const withoutTerm = pnl.missing.length > 0
+      ? `${missingText(pnl.missing)} Sin esos meses no estimamos el plazo.`
+      : pnl.salesFailed
+      ? 'No pudimos comprobar si faltan meses por cargar, así que no estimamos el plazo.'
+      : null
+
+    if (rnTotal < 0) {
+      const color = '#ef4444'
+      return {
+        color,
+        bg: 'rgba(239,68,68,0.05)',
+        icon: <IconTrend color={color} />,
+        title: 'RECUPERO INVERSIÓN',
+        body: `El local acumula una pérdida de ${fmtMillones(-rnTotal)}: todavía no volvió nada de los ${fmtMillones(inversion)} invertidos.${until}`,
+        action: withoutTerm ?? 'Con pérdida acumulada no hay un plazo para estimar.',
+      } satisfies Insight
+    }
+
     const color = '#22c55e'
     return {
       color,
       bg: 'rgba(34,197,94,0.05)',
       icon: <IconTrend color={color} />,
       title: 'RECUPERO INVERSIÓN',
-      body: `${fmtPct(recuperoPct)} recuperado de ${fmtMillones(inversion)} invertidos (${fmtMillones(rnTotal)} acumulado). Promedio mensual: ${fmtMillones(avgMensual)}.`,
-      action: mesesRest && mesesRest > 0
+      body: `${fmtPct(recuperoPct)} recuperado de ${fmtMillones(inversion)} invertidos (${fmtMillones(rnTotal)} acumulado). Promedio mensual: ${fmtMillones(avgMensual)}.${until}`,
+      action: withoutTerm ?? (mesesRest && mesesRest > 0
         ? `Al ritmo actual, el recupero completo se alcanza en ~${mesesRest} meses. Priorizá meses de alta demanda para acortar el plazo.`
         : rnTotal >= inversion
         ? `¡Inversión recuperada! El negocio opera en ganancia neta pura. Reinvertí los excedentes estratégicamente.`
-        : `Acelerá el recupero incrementando el resultado neto mensual por encima del promedio histórico.`,
+        : `Acelerá el recupero incrementando el resultado neto mensual por encima del promedio histórico.`),
     } satisfies Insight
   })()
 
@@ -463,9 +485,14 @@ export function AlertasSection({ locationId }: Props) {
   const diaSemana = useMemo(() => data?.ventasPorDiaSemana ?? [], [data?.ventasPorDiaSemana])
 
   const pivot    = useMemo(() => buildPivot(financial), [financial])
+  const pnl = useMemo(() => ({
+    lastMonth: lastPnlResult(financial)?.periodo ?? null,
+    missing: missingPnlMonths(financial, (data?.ventasMensuales ?? []).map(v => v.mes)),
+    salesFailed: data?.ventasFailed.mensuales ?? false,
+  }), [financial, data?.ventasMensuales, data?.ventasFailed])
   const insights = useMemo(
-    () => computeInsights(pivot, diaSemana, businessConfig, configStatus),
-    [pivot, diaSemana, businessConfig, configStatus],
+    () => computeInsights(pivot, diaSemana, businessConfig, configStatus, pnl),
+    [pivot, diaSemana, businessConfig, configStatus, pnl],
   )
   const showSkeletons = isLoading || configStatus === 'loading'
 
