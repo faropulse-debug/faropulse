@@ -74,3 +74,14 @@ it('si en la misma pestaña se abre otro enlace, muestra y acepta ese', async ()
   await fill('#correo', 'ana@demo.test'); await fill('#clave', 'clave-larga'); await fill('#repetir', 'clave-larga'); await enviar()
   expect(pedidos.at(-1)).toEqual(['/api/invitacion/aceptar', { token: 'd'.repeat(64), correo: 'ana@demo.test', password: 'clave-larga' }])
 })
+
+it('volver a un enlace ya aceptado muestra su estado, no el aviso de antes', async () => {
+  await abrir(); await fill('#correo', 'ana@demo.test'); await fill('#clave', 'clave-larga'); await fill('#repetir', 'clave-larga'); await enviar()
+  expect(text()).toContain('Listo, ya tenés acceso.')
+  info = { estado: 'usada' }
+  for (const hash of ['c'.repeat(64), TOKEN]) {
+    window.history.replaceState(null, '', '#' + hash)
+    await act(async () => { window.dispatchEvent(new Event('hashchange')) }); await settle()
+  }
+  expect(text()).toContain('ya se usó'); expect(text()).not.toContain('Listo')
+})
