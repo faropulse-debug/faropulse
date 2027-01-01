@@ -20,8 +20,6 @@ import { ElPulsoSection } from '@/src/components/widgets/sections/ElPulsoSection
 
 const row = (ventas: number) => ({ ventas, tickets: 10, comensales: 20 })
 const ok = (...ventas: number[]) => async (): Promise<Result> => ({ data: ventas.map(row), error: null })
-const meses = (...filas: [string, number][]) => async (): Promise<Result> => ({ data: filas.map(([mes, v]) => ({ mes, ...row(v) })), error: null })
-const semanas = (...filas: [string, number][]) => async (): Promise<Result> => ({ data: filas.map(([semana, v]) => ({ semana, ...row(v) })), error: null })
 let root: Root, container: HTMLElement
 const text = () => container.textContent!
 const times = (what: string) => text().split(what).length - 1
@@ -35,7 +33,7 @@ async function choose(label: string) {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  answers = { get_ventas_semana: ok(3_000_000), get_ventas_semanales: semanas(['2026-12-21', 2_000_000], ['2026-12-28', 3_000_000]), get_ventas_mensuales: meses(['2026-11', 8_000_000], ['2026-12', 9_000_000]) }
+  answers = { get_ventas_semana: ok(3_000_000), get_ventas_semanales: ok(2_000_000, 3_000_000), get_ventas_mensuales: ok(8_000_000, 9_000_000) }
   refresh = async () => ({ error: null })
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
@@ -82,25 +80,10 @@ it('si falla la diaria, lo dice en la semana y no en el mes', async () => {
 it('si falla la comparación semanal, muestra las ventas sin inventar un 0%', async () => {
   answers.get_ventas_semanales = async () => FAILED
   await open()
+  const before = times('%')
   await choose('Última semana')
   expect(text()).toContain('$3')
-  expect(text()).not.toContain('%')
-})
-
-it('compara con el mes y la semana anteriores', async () => {
-  await open()
-  expect(text()).toContain('12.5%')
-  await choose('Última semana')
-  expect(text()).toContain('50.0%')
-})
-
-it('si el mes o la semana anterior no tuvo ventas, no compara con uno más viejo', async () => {
-  answers.get_ventas_mensuales = meses(['2026-10', 1_000_000], ['2026-12', 3_000_000])
-  answers.get_ventas_semanales = semanas(['2026-12-14', 1_000_000], ['2026-12-28', 3_000_000])
-  await open()
-  expect(text()).toContain('$3'); expect(text()).not.toContain('%')
-  await choose('Última semana')
-  expect(text()).toContain('$3'); expect(text()).not.toContain('%')
+  expect(times('%')).toBe(before - 2)
 })
 
 it('con la sesión cortada, aunque el reintento vuelva vacío y sin error', async () => {

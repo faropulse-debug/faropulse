@@ -6,7 +6,6 @@ import { SectionLabel }                    from '@/components/dashboard/SectionL
 import { PulsoCard }                       from '@/components/dashboard/PulsoCard'
 import { PeriodoSelector, PERIODO_LABELS } from '@/components/dashboard/PeriodoSelector'
 import { fmtMillones, fmtPeso }            from '@/lib/format'
-import { prevMonthOf }                     from '@/src/lib/franja-helpers'
 import type { Periodo }                    from '@/components/dashboard/PeriodoSelector'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -64,13 +63,6 @@ function dateRangeLabel(periodo: Periodo): string {
   return `${sm}/${sy} - ${pad(month + 1)}/${year}`
 }
 
-/** El lunes de la semana anterior, 'YYYY-MM-DD'. */
-function prevWeekOf(monday: string): string {
-  const date = new Date(`${monday.slice(0, 10)}T00:00:00Z`)
-  date.setUTCDate(date.getUTCDate() - 7)
-  return date.toISOString().slice(0, 10)
-}
-
 // ─── Component ────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -85,8 +77,7 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
     // Sin datos no se muestran estos ceros: ver `failed` y `shown` más abajo.
     if (!liveData) return EMPTY
 
-    // Sin base de comparación no hay porcentaje: null, no 0%.
-    const pct = (a: number, b: number) => b > 0 ? ((a - b) / b) * 100 : null
+    const pct = (a: number, b: number) => b > 0 ? ((a - b) / b) * 100 : 0
     const n   = (v: number | string) => Number(v)
 
     const semV = liveData.ventasDiarias.reduce((s, d) => s + n(d.ventas), 0)
@@ -97,11 +88,10 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
     // Si esa serie falló no hay comparación: null, no 0%.
     const semOk   = !liveData.ventasFailed.semanales
     const semAct  = liveData.ventasSemanales.at(-1)
-    // Un período sin ventas no trae fila: la anterior de la lista puede ser de mucho antes.
-    const semPrev = semAct && liveData.ventasSemanales.find(s => s.semana.slice(0, 10) === prevWeekOf(semAct.semana))
+    const semPrev = liveData.ventasSemanales.at(-2)
 
     const mes     = liveData.ventasMensuales.at(-1)
-    const prevMes = mes && liveData.ventasMensuales.find(m => m.mes === prevMonthOf(mes.mes))
+    const prevMes = liveData.ventasMensuales.at(-2)
     // A4: no current month data → 0, not 82M mock
     const mesV = mes     ? n(mes.ventas)     : 0
     const mesT = mes     ? n(mes.tickets)    : 0
@@ -126,9 +116,10 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
         comensalesTotal:  semC,
         ticketProm:       semT > 0 ? semV / semT : 0,
         ticketPorPersona: semC > 0 ? semV / semC : null,
+        // A3: real weekly delta; 0 if only one week of history available
         vsAnterior: {
-          ventas:  semOk && semAct && semPrev ? pct(n(semAct.ventas),  n(semPrev.ventas))  : null,
-          tickets: semOk && semAct && semPrev ? pct(n(semAct.tickets), n(semPrev.tickets)) : null,
+          ventas:  !semOk ? null : semAct && semPrev ? pct(n(semAct.ventas),  n(semPrev.ventas))  : 0,
+          tickets: !semOk ? null : semAct && semPrev ? pct(n(semAct.tickets), n(semPrev.tickets)) : 0,
         },
       },
       mes: {
@@ -139,8 +130,9 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
         ticketProm:       mesT > 0 ? mesV / mesT : 0,
         ticketPorPersona: mesC > 0 ? mesV / mesC : null,
         vsAnterior: {
-          ventas:  pct(mesV, prevMesV),
-          tickets: pct(mesT, prevMesT),
+          // A5: no previous month → 0, not mock
+          ventas:  prevMesV > 0 ? pct(mesV, prevMesV) : 0,
+          tickets: prevMesT > 0 ? pct(mesT, prevMesT) : 0,
         },
       },
       '6m': {
@@ -151,8 +143,9 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
         ticketProm:       s6T > 0 ? s6V / s6T : 0,
         ticketPorPersona: s6C > 0 ? s6V / s6C : null,
         vsAnterior: {
-          ventas:  pct(secondHalfV, firstHalfV),
-          tickets: pct(secondHalfT, firstHalfT),
+          // A6: insufficient history → 0, not mock
+          ventas:  firstHalfV > 0 ? pct(secondHalfV, firstHalfV) : 0,
+          tickets: firstHalfT > 0 ? pct(secondHalfT, firstHalfT) : 0,
         },
       },
     }
@@ -166,8 +159,6 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
   // Mientras carga todavía no hay número: un cero se leería como "no vendiste".
   const shown = (value: string) => liveData ? value : '—'
   const vs    = (value: number | null) => liveData ? value : null
-  // Estas tarjetas todavía no calculan su comparación. Sin período anterior, tampoco muestran el 0%.
-  const sinCalcular = datos.vsAnterior.ventas === null ? null : vs(0)
 
   return (
     <div style={{ marginBottom: '52px' }}>
@@ -190,9 +181,9 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
         <PulsoCard failed={failed} label="Ventas"             value={shown(fmtMillones(datos.ventas))}                     vsAnterior={vs(datos.vsAnterior.ventas)}  subtitle="Facturación del período" />
         <PulsoCard label="Resultado Neto"     value=""                                                      vsAnterior={0}                            tbd={true} subtitle="Disponible al cargar P&L 2026" />
         <PulsoCard failed={failed} label="Tickets (docs.)"    value={shown(datos.tickets.toLocaleString('es-AR'))}         vsAnterior={vs(datos.vsAnterior.tickets)} subtitle="Documentos facturados" />
-        <PulsoCard failed={failed} label="Comensales Total"   value={shown(datos.comensalesTotal.toLocaleString('es-AR'))} vsAnterior={sinCalcular}                        subtitle="Personas en el período" />
-        <PulsoCard failed={failed} label="Ticket Promedio"    value={shown(fmtPeso(Math.round(datos.ticketProm)))}         vsAnterior={sinCalcular}                        subtitle="Facturación / documentos" />
-        <PulsoCard failed={failed} label="Ticket por Persona" value={datos.ticketPorPersona ? fmtPeso(Math.round(datos.ticketPorPersona)) : '—'} vsAnterior={sinCalcular} subtitle="Facturación / personas" accentOverride={AMBER} />
+        <PulsoCard failed={failed} label="Comensales Total"   value={shown(datos.comensalesTotal.toLocaleString('es-AR'))} vsAnterior={vs(0)}                        subtitle="Personas en el período" />
+        <PulsoCard failed={failed} label="Ticket Promedio"    value={shown(fmtPeso(Math.round(datos.ticketProm)))}         vsAnterior={vs(0)}                        subtitle="Facturación / documentos" />
+        <PulsoCard failed={failed} label="Ticket por Persona" value={datos.ticketPorPersona ? fmtPeso(Math.round(datos.ticketPorPersona)) : '—'} vsAnterior={vs(0)} subtitle="Facturación / personas" accentOverride={AMBER} />
       </div>
     </div>
   )

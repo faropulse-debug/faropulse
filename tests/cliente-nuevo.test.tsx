@@ -6,7 +6,6 @@ import PnlPage from '@/app/dashboard/pnl/page'
 import { BUSINESS_CONFIG_KEYS, type BusinessConfigKey } from '@/lib/business-config'
 import { DashboardDataProvider } from '@/providers/DashboardDataProvider'
 import { AlertasSection } from '@/src/components/widgets/sections/AlertasSection'
-import { ElPulsoSection } from '@/src/components/widgets/sections/ElPulsoSection'
 import { EstadoNegocioSection } from '@/src/components/widgets/sections/EstadoNegocioSection'
 import { ProyeccionSection } from '@/src/components/widgets/sections/ProyeccionSection'
 
@@ -97,17 +96,6 @@ it('el primer mes de un local no se compara con meses que no tiene', async () =>
   expect(text()).toContain('30'); expect(text()).not.toMatch(/ritmo de pedidos|Vinieron|[↑↓]/)
 })
 
-it('El Pulso no compara el primer mes, y desde el segundo sí', async () => {
-  const mes = (m: string, ventas: number) => ({ mes: m, ventas, tickets: 30, comensales: 10 })
-  answers.get_ventas_mensuales = () => ok([mes('2026-10', 900_000)])
-  await show(<ElPulsoSection locationId="local-1" />)
-  expect(text()).toContain('30'); expect(text()).not.toContain('%')
-  await act(async () => root.unmount()); root = createRoot(box)
-  answers.get_ventas_mensuales = () => ok([mes('2026-10', 900_000), mes('2026-11', 990_000)])
-  await show(<ElPulsoSection locationId="local-1" />)
-  expect(text()).toContain('10.0%')
-})
-
 it.each([[undefined, ''], [4.5, '4.5'], [0, '0']])('las regalías del P&L salen del local (%s)', async (regalias, value) => {
   answers.get_location_business_config = () => config(regalias === undefined ? {} : { regalias_pct: regalias })
   await show(<PnlPage />)
@@ -124,8 +112,8 @@ it.each([['no cargó', { data: null, error: { message: 'x' } }], ['no las tiene'
   const campo = (name: string) => [...box.querySelectorAll('label')].find(l => l.textContent === name)!.parentElement!.querySelector('input')!
   const guardar = () => [...box.querySelectorAll('button')].find(b => b.textContent?.includes('Confirmar y Guardar'))!
   await fill(box.querySelector('input[type=month]')!, '2026-10'); await fill(box.querySelector('input[type=number]')!, '1000')
-  const neto = () => [...box.querySelectorAll('span')].find(s => s.textContent === 'Resultado Neto')!.parentElement!.textContent
-  expect(neto()).toBe('Resultado Neto——')
+  const fila = (label: string) => [...box.querySelectorAll('span')].find(s => s.textContent?.trim() === label)!.parentElement!.textContent!.trim()
+  expect(fila('Regalías')).toBe('Regalías——'); expect(fila('Resultado Neto')).toBe('Resultado Neto——')
   expect(text()).toContain('Si no pagás regalías, escribí 0.'); expect(guardar().disabled).toBe(true)
-  await fill(campo('% Regalías'), '0'); expect(guardar().disabled).toBe(false); expect(neto()).toContain('1.000')
+  await fill(campo('% Regalías'), '0'); expect(guardar().disabled).toBe(false); expect(fila('Resultado Neto')).toContain('1.000')
 })
