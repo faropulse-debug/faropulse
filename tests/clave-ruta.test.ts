@@ -25,6 +25,8 @@ it('gasta el enlace, cambia la clave de esa cuenta y cierra sus sesiones, en ese
   expect((await cambiar()).status).toBe(200)
   expect(updateUserById).toHaveBeenCalledWith('u1', { password: 'clave-nueva' })
   expect(llamadas()).toEqual(['password_link_info', 'use_password_link', 'end_user_sessions'])
+  const [, uso, cierre] = rpc.mock.invocationCallOrder, [clave] = updateUserById.mock.invocationCallOrder
+  expect([uso, clave, cierre]).toEqual([uso, clave, cierre].sort((a, b) => a - b))
 })
 
 it('un correo equivocado o una clave corta no gastan el enlace', async () => {
@@ -45,7 +47,7 @@ it('si además no se pudo devolver el enlace, no dice que se reintente', async (
   expect((await cambiar()).error).toContain('este enlace ya no sirve')
 })
 
-it.each([0, 500, 504])('sin saber cómo terminó (%i), el enlace queda gastado y se cierran las sesiones', async status => {
+it.each([undefined, 0, 500, 504])('sin saber cómo terminó (%s), el enlace queda gastado y se cierran las sesiones', async status => {
   updateUserById.mockResolvedValue({ error: { status, code: 'x' } })
   const res = await cambiar()
   expect(res.status).toBe(503); expect(res.error).toContain('Probá ingresar con la clave nueva')

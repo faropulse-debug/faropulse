@@ -125,9 +125,19 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-17 · enlace pa
     expect((await cambiar(token, correo('eva'), 'clave-nueva-4')).status).toBe(200)
   }, 30_000)
 
+  it('un enlace reemplazado mientras se usaba no vuelve a servir', async () => {
+    const { token } = await generar()
+    must(await svc.rpc('use_password_link', { p_token: token }))
+    const nuevo = await generar()
+    must(await svc.rpc('release_password_link', { p_token: token }))
+    expect(await ver(token)).toEqual({ estado: 'vencida' })
+    expect((await (await cambiar(token, correo('eva'), 'clave-nueva-5')).json()).error).toContain('ya no sirve')
+    expect(await ver(nuevo.token)).toEqual({ estado: 'vigente' })
+  }, 30_000)
+
   it('queda registro de quién lo generó y si se usó', async () => {
     const filas = (must(await db.admin.rpc('platform_password_links')) as { correo: string; quien: string; estado: string }[]).filter(f => f.correo === correo('eva'))
-    expect(filas.map(f => f.estado)).toEqual(['usado', 'vencido', 'vencido', 'usado', 'usado'])
+    expect(filas.map(f => f.estado)).toEqual(['vigente', 'vencido', 'usado', 'vencido', 'vencido', 'usado', 'usado'])
     expect(new Set(filas.map(f => f.quien))).toEqual(new Set([correo('admin')]))
   })
 })

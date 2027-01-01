@@ -43,9 +43,9 @@ BEGIN
     RAISE EXCEPTION 'Ese correo es de una cuenta de administración: su clave no se cambia con un enlace.';
   END IF;
 
-  -- Sirve solo el último: los anteriores vencen acá.
+  -- Sirve solo el último: los anteriores vencen acá, también los que se están usando en este momento.
   PERFORM pg_advisory_xact_lock(hashtextextended('clave:' || v_user, 0));
-  UPDATE password_links SET expires_at = LEAST(expires_at, now()) WHERE user_id = v_user AND used_at IS NULL;
+  UPDATE password_links SET expires_at = LEAST(expires_at, now()) WHERE user_id = v_user;
   INSERT INTO password_links (user_id, token_hash, created_by, expires_at)
   VALUES (v_user, invitation_token_hash(v_token), auth.uid(), now() + interval '24 hours');
 
