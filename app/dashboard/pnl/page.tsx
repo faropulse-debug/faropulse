@@ -188,7 +188,8 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 
 interface PreviewRowProps {
   label: string
-  amount: number
+  /** null: falta un dato para calcularlo. */
+  amount: number | null
   pctVal?: number
   accent?: string
   bold?: boolean
@@ -208,11 +209,11 @@ function PreviewRow({ label, amount, pctVal, accent, bold, subdued }: PreviewRow
       <div style={{ display: 'flex', gap: 20, alignItems: 'center' }}>
         {pctVal !== undefined && (
           <span style={{ fontFamily: 'var(--font-body)', fontSize: '0.7rem', color: 'rgba(255,255,255,0.28)', minWidth: 48, textAlign: 'right' }}>
-            {pct(pctVal)}
+            {amount === null ? '—' : pct(pctVal)}
           </span>
         )}
         <span style={{ fontFamily: 'var(--font-body)', fontSize: bold ? '0.88rem' : '0.82rem', color, fontWeight: bold ? 700 : 400, minWidth: 110, textAlign: 'right' }}>
-          ${$ar(amount)}
+          {amount === null ? '—' : `$${$ar(amount)}`}
         </span>
       </div>
     </div>
@@ -242,9 +243,9 @@ export default function PnlPage() {
   const parsed  = useMemo(() => parseForm({ ...form, regalias_pct: regalias }), [form, regalias])
   const computed = useMemo(() => computePnL(parsed), [parsed])
 
-  const canSave = periodo !== '' && !!locationId && parsed.ventas_salon > 0 && status !== 'syncing'
-    // Vacías contarían como 0, y la ganancia daría de más.
-    && regalias.trim() !== ''
+  // Vacías contarían como 0, y la ganancia daría de más.
+  const hasRegalias = Number.isFinite(parseFloat(regalias.replace(',', '.')))
+  const canSave = periodo !== '' && !!locationId && parsed.ventas_salon > 0 && status !== 'syncing' && hasRegalias
 
   async function handleSave() {
     if (!canSave) return
@@ -381,7 +382,7 @@ export default function PnlPage() {
             <SectionTitle>Regalías</SectionTitle>
             <div style={{ maxWidth: 200 }}>
               <NumInput label="% Regalías" value={regalias} onChange={setRegaliasEdit} disabled={isBusy} />
-              {configStatus !== 'loading' && regalias.trim() === '' && <p role="status" style={{ color: AMBER, fontSize: '0.75rem', marginTop: 6 }}>Si no pagás regalías, escribí 0.</p>}
+              {configStatus !== 'loading' && !hasRegalias && <p role="status" style={{ color: AMBER, fontSize: '0.75rem', marginTop: 6 }}>Si no pagás regalías, escribí 0.</p>}
             </div>
           </CardShell>
 
@@ -393,15 +394,15 @@ export default function PnlPage() {
             <PreviewRow label="Total Ventas"    amount={computed.total_ventas}   bold  accent="rgba(255,255,255,0.88)" />
             <PreviewRow label="  Total CV"      amount={computed.total_costos}   pctVal={computed.pct_costos}   />
             <PreviewRow label="  Total CF"      amount={computed.total_gastos}   pctVal={computed.pct_gastos}   />
-            <PreviewRow label="  Regalías"      amount={computed.regalias}       pctVal={computed.pct_regalias} />
+            <PreviewRow label="  Regalías"      amount={hasRegalias ? computed.regalias : null}       pctVal={computed.pct_regalias} />
 
             <div style={{ borderTop: '1px solid rgba(255,255,255,0.12)', marginTop: 4, paddingTop: 4 }}>
               <PreviewRow
                 label="Resultado Neto"
-                amount={computed.resultado_neto}
+                amount={hasRegalias ? computed.resultado_neto : null}
                 pctVal={computed.pct_resultado}
                 bold
-                accent={computed.resultado_neto >= 0 ? GREEN : RED}
+                accent={!hasRegalias ? undefined : computed.resultado_neto >= 0 ? GREEN : RED}
               />
             </div>
 

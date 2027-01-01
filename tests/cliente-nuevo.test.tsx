@@ -124,6 +124,8 @@ it.each([['no cargó', { data: null, error: { message: 'x' } }], ['no las tiene'
   const campo = (name: string) => [...box.querySelectorAll('label')].find(l => l.textContent === name)!.parentElement!.querySelector('input')!
   const guardar = () => [...box.querySelectorAll('button')].find(b => b.textContent?.includes('Confirmar y Guardar'))!
   await fill(box.querySelector('input[type=month]')!, '2026-10'); await fill(box.querySelector('input[type=number]')!, '1000')
+  const neto = () => [...box.querySelectorAll('span')].find(s => s.textContent === 'Resultado Neto')!.parentElement!.textContent
+  expect(neto()).toBe('Resultado Neto——')
   expect(text()).toContain('Si no pagás regalías, escribí 0.'); expect(guardar().disabled).toBe(true)
-  await fill(campo('% Regalías'), '0'); expect(guardar().disabled).toBe(false)
+  await fill(campo('% Regalías'), '0'); expect(guardar().disabled).toBe(false); expect(neto()).toContain('1.000')
 })

@@ -6,6 +6,7 @@ import { SectionLabel }                    from '@/components/dashboard/SectionL
 import { PulsoCard }                       from '@/components/dashboard/PulsoCard'
 import { PeriodoSelector, PERIODO_LABELS } from '@/components/dashboard/PeriodoSelector'
 import { fmtMillones, fmtPeso }            from '@/lib/format'
+import { prevMonthOf }                     from '@/src/lib/franja-helpers'
 import type { Periodo }                    from '@/components/dashboard/PeriodoSelector'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -63,6 +64,13 @@ function dateRangeLabel(periodo: Periodo): string {
   return `${sm}/${sy} - ${pad(month + 1)}/${year}`
 }
 
+/** El lunes de la semana anterior, 'YYYY-MM-DD'. */
+function prevWeekOf(monday: string): string {
+  const date = new Date(`${monday.slice(0, 10)}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() - 7)
+  return date.toISOString().slice(0, 10)
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -89,10 +97,11 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
     // Si esa serie falló no hay comparación: null, no 0%.
     const semOk   = !liveData.ventasFailed.semanales
     const semAct  = liveData.ventasSemanales.at(-1)
-    const semPrev = liveData.ventasSemanales.at(-2)
+    // Un período sin ventas no trae fila: la anterior de la lista puede ser de mucho antes.
+    const semPrev = semAct && liveData.ventasSemanales.find(s => s.semana.slice(0, 10) === prevWeekOf(semAct.semana))
 
     const mes     = liveData.ventasMensuales.at(-1)
-    const prevMes = liveData.ventasMensuales.at(-2)
+    const prevMes = mes && liveData.ventasMensuales.find(m => m.mes === prevMonthOf(mes.mes))
     // A4: no current month data → 0, not 82M mock
     const mesV = mes     ? n(mes.ventas)     : 0
     const mesT = mes     ? n(mes.tickets)    : 0
@@ -158,8 +167,7 @@ export function ElPulsoSection({ locationId: _locationId }: Props) {
   const shown = (value: string) => liveData ? value : '—'
   const vs    = (value: number | null) => liveData ? value : null
   // Estas tarjetas todavía no calculan su comparación. Sin período anterior, tampoco muestran el 0%.
-  const comparisonFailed = periodo === 'semana' && Boolean(liveData?.ventasFailed.semanales)
-  const sinCalcular = datos.vsAnterior.ventas === null && !comparisonFailed ? null : vs(0)
+  const sinCalcular = datos.vsAnterior.ventas === null ? null : vs(0)
 
   return (
     <div style={{ marginBottom: '52px' }}>
