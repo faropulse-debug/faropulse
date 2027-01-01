@@ -4,17 +4,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useDashboardDataCtx } from '@/providers/DashboardDataProvider'
 import { PNL_VIEW_ROLES } from '@/lib/authz'
 import { fmtPeso } from '@/lib/format'
-import { lastPnlResult, missingPnlMonths, monthRanges } from '@/lib/pnl/resultado'
-
-const monthName = (periodo: string) => {
-  const [year, month] = periodo.split('-').map(Number)
-  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-}
-
-const missingText = (months: string[]) => {
-  const ranges = monthRanges(months).map(([from, to]) => from === to ? monthName(from) : `${monthName(from)} a ${monthName(to)}`)
-  return `Falta cargar el P&L de ${new Intl.ListFormat('es-AR').format(ranges)}.`
-}
+import { lastPnlResult, missingPnlMonths, missingText, monthName } from '@/lib/pnl/resultado'
 
 /** PD-1 y PD-2 · Si el local ganó plata, según el último P&L cargado, y qué meses faltan. */
 export function ResultadoPnL() {

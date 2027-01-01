@@ -26,7 +26,7 @@ No se activa si falta alguno, y en este orden:
 1. Los agentes usan una cuenta de GitHub propia, sin permisos de administración, y `main` exige que Tano apruebe todo cambio en `.github/`, `publicacion/` y `scripts/` (CODEOWNERS).
 2. Crear el environment `produccion-escritura` (solo `main`) con `ESCRITURA_DB_HOST`, `ESCRITURA_DB_USUARIO`, `ESCRITURA_DB_CLAVE` y `PUBLICAR_LLAVE`. Supabase no deja que otro usuario actúe como `postgres`, así que la clave es la principal de la base. La llave es una deploy key con escritura, la única del repo.
 3. Crear la rama `produccion` en el commit publicado y, **antes de elegirla en Vercel**, una regla que impida crearla, moverla, forzarla o borrarla a todos menos a las deploy keys. Comprobarlo: un push con una cuenta común tiene que fallar.
-4. Elegir `produccion` en Vercel como rama de producción.
+4. Elegir `produccion` en Vercel como rama de producción. Antes, sumar `"produccion": true` en `git.deploymentEnabled` de `vercel.json`: hoy solo se publican `main` y `develop`.
 5. Ensayo completo en STG, y confirmar que `RESPALDO_ACTIVO` dice "si": sin respaldo no se publica nada.
 6. Poner `PUBLICACION_ACTIVA` en "si" y publicar un release chico.
 7. Retirar de las máquinas y de los secretos generales toda otra credencial que pueda escribir en la base de producción, y pasar AGENTS.md a "solo publicar.yml".
