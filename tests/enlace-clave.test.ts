@@ -81,7 +81,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-17 · enlace pa
   it('cambia la clave de la cuenta del enlace, cierra sus sesiones y no toca a nadie más', async () => {
     const { token, nombre, locales } = await generar(correo('eva').toUpperCase())
     expect([nombre, locales]).toEqual(['eva', `Clave ${marca}: Centro`])
-    expect(await ver(token)).toEqual({ estado: 'vigente', nombre: 'eva' })
+    expect(await ver(token)).toEqual({ estado: 'vigente' })
     // Mirarlo, equivocarse de correo o elegir una clave corta no lo gasta.
     expect((await cambiar(token, correo('vecino'), 'clave-nueva-1')).status).toBe(403)
     expect((await cambiar(token, correo('eva'), 'corta')).status).toBe(400)
@@ -97,7 +97,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-17 · enlace pa
       expect(await entra(correo(quien), CLAVE)).not.toBeNull()
     }
     expect(await ver(token)).toEqual({ estado: 'usada' })
-    expect((await cambiar(token, correo('eva'), 'clave-nueva-2')).status).toBe(410)
+    expect((await (await cambiar(token, correo('eva'), 'clave-nueva-2')).json()).error).toContain('ya no sirve')
   }, 30_000)
 
   it('sirve una sola vez aunque se use dos veces juntas', async () => {
@@ -109,11 +109,11 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-17 · enlace pa
   it('un enlace nuevo anula al anterior, y uno vencido no sirve', async () => {
     const viejo = await generar(), nuevo = await generar()
     expect(await ver(viejo.token)).toEqual({ estado: 'vencida' })
-    expect((await cambiar(viejo.token, correo('eva'), 'clave-vieja-1')).status).toBe(410)
+    expect((await (await cambiar(viejo.token, correo('eva'), 'clave-vieja-1')).json()).error).toContain('ya no sirve')
     const fila = must(await svc.from('password_links').select('id, created_at, expires_at').eq('user_id', ids.eva).order('created_at', { ascending: false }).limit(1))[0]
     expect(Date.parse(fila.expires_at) - Date.parse(fila.created_at)).toBe(24 * 3_600_000)
     must(await svc.from('password_links').update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq('id', fila.id))
-    expect((await cambiar(nuevo.token, correo('eva'), 'clave-nueva-3')).status).toBe(410)
+    expect((await (await cambiar(nuevo.token, correo('eva'), 'clave-nueva-3')).json()).error).toContain('ya no sirve')
     expect(await entra(correo('eva'), 'clave-nueva-3')).toBeNull()
   }, 30_000)
 

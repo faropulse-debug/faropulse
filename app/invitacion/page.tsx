@@ -15,16 +15,14 @@ const DEAD = {
 
 /** Donde llega quien recibe un enlace de invitación. */
 export default function InvitacionPage() {
-  const { info, token, restart } = useLinkInfo<InvitationInfo>('/api/invitacion')
-  /** El código recién aceptado. */
-  const [done, setDone] = useState('')
+  const { info, token, restart, finish } = useLinkInfo<InvitationInfo>('/api/invitacion')
   return (
     <LinkPage>
       {info === 'cargando' ? <Loading />
         : info === 'error' ? <LoadError onRetry={restart}>No se pudo abrir la invitación. Revisá tu conexión.</LoadError>
-        : done === token && token ? <LinkDone>Listo, ya tenés acceso.</LinkDone>
+        : info === 'listo' ? <LinkDone>Listo, ya tenés acceso.</LinkDone>
         : info.estado !== 'vigente' ? <LinkDone>{DEAD[info.estado]}</LinkDone>
-        : <Accept key={token} token={token} info={info} onDone={() => setDone(token)} />}
+        : <Accept key={token} token={token} info={info} onDone={finish} />}
     </LinkPage>
   )
 }

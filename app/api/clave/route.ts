@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { readToken } from '@/lib/invitations'
 import type { PasswordLinkRow } from '@/lib/password-links'
 
-/** Si un enlace de clave sirve, y de quién es. No lo gasta. El código viene en el cuerpo, no en la dirección. */
+/** Si un enlace de clave sirve, sin decir de quién es. No lo gasta. El código viene en el cuerpo, no en la dirección. */
 export async function POST(req: NextRequest) {
   const token = readToken((await req.json().catch(() => null))?.token)
   if (!token) return NextResponse.json({ estado: 'no_existe' })
@@ -13,7 +13,5 @@ export async function POST(req: NextRequest) {
     console.error('[clave]', error.code)
     return NextResponse.json({ error: 'No se pudo comprobar' }, { status: 503 })
   }
-  const info: PasswordLinkRow = { ...(data as PasswordLinkRow | null ?? { estado: 'no_existe' as const }) }
-  delete info.correo
-  return NextResponse.json(info)
+  return NextResponse.json({ estado: (data as PasswordLinkRow | null)?.estado ?? 'no_existe' })
 }

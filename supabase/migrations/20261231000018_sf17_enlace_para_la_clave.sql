@@ -89,8 +89,7 @@ AS $function$
     WHEN k.used_at IS NOT NULL THEN jsonb_build_object('estado', 'usada')
     WHEN k.expires_at <= now() OR u.id IS NULL OR EXISTS (SELECT 1 FROM platform_admins a WHERE a.user_id = k.user_id)
       THEN jsonb_build_object('estado', 'vencida')
-    ELSE jsonb_build_object('estado', 'vigente', 'correo', lower(u.email),
-      'nombre', (SELECT COALESCE(btrim(full_name), '') FROM profiles WHERE id = k.user_id))
+    ELSE jsonb_build_object('estado', 'vigente', 'correo', lower(u.email))
   END
   FROM password_links k LEFT JOIN auth.users u ON u.id = k.user_id
   WHERE k.token_hash = invitation_token_hash(p_token);
@@ -105,8 +104,8 @@ AS $function$
   DELETE FROM auth.sessions WHERE user_id = p_user_id;
 $function$;
 
--- Gasta el enlace y cierra las sesiones abiertas, juntos, antes de cambiar la clave. Dos intentos a
--- la vez: el segundo espera y falla. Devuelve la cuenta.
+-- Gasta el enlace, antes de cambiar la clave. Dos intentos a la vez: el segundo espera y falla.
+-- Devuelve la cuenta.
 CREATE OR REPLACE FUNCTION public.use_password_link(p_token text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -121,12 +120,11 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM platform_admins a WHERE a.user_id = k.user_id)
   RETURNING k.user_id INTO v_user;
   IF v_user IS NULL THEN RAISE EXCEPTION 'Este enlace ya no sirve.'; END IF;
-  PERFORM end_user_sessions(v_user);
   RETURN v_user;
 END;
 $function$;
 
--- La clave no se llegó a cambiar: el enlace vuelve a servir, hasta su mismo vencimiento.
+-- Solo cuando es seguro que la clave no cambió: el enlace vuelve a servir, hasta su mismo vencimiento.
 CREATE OR REPLACE FUNCTION public.release_password_link(p_token text)
  RETURNS void
  LANGUAGE sql

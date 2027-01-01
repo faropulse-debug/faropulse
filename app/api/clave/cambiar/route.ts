@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   if (info?.estado !== 'vigente' || !info.correo) return answer(410, GONE)
   if (body.correo.trim().toLowerCase() !== info.correo) return answer(403, 'Ese no es el correo de la cuenta. Revisá que esté bien escrito.')
 
-  // Desde acá el enlace está gastado y no queda ninguna sesión abierta.
+  // Desde acá el enlace está gastado.
   const used = await svc.rpc('use_password_link', { p_token: token })
   if (used.error) {
     if (used.error.code === 'P0001') return answer(410, GONE)
@@ -37,18 +37,23 @@ export async function POST(req: NextRequest) {
     return answer(503, FAILED)
   }
   const userId = used.data as string
-  const changed = await svc.auth.admin.updateUserById(userId, { password })
-  if (changed.error) {
+  const { error: failed } = await svc.auth.admin.updateUserById(userId, { password })
+  const status = failed?.status ?? 0
+  if (failed && status >= 400 && status < 500) {
+    // Un rechazo: es seguro que la clave no cambió, y el enlace vuelve a servir.
     const { error: kept } = await svc.rpc('release_password_link', { p_token: token })
-    if (kept) console.error('[clave/cambiar] el enlace quedó gastado', kept.code)
-    if (changed.error.code === 'weak_password') return answer(400, 'Esa clave es muy fácil de adivinar. Elegí otra.')
-    console.error('[clave/cambiar] clave', changed.error.code)
-    return answer(503, FAILED)
+    console.error('[clave/cambiar] clave', failed.code, kept ? 'y el enlace quedó gastado' : '')
+    if (kept) return answer(503, 'No se pudo cambiar la clave y este enlace ya no sirve. Pedile uno nuevo a FaroPulse.')
+    return failed.code === 'weak_password' ? answer(400, 'Esa clave es muy fácil de adivinar. Elegí otra.') : answer(503, FAILED)
   }
-  // Por si alguien entró con la clave anterior justo en el medio.
-  const closed = await svc.rpc('end_user_sessions', { p_user_id: userId })
-  if (closed.error) {
-    console.error('[clave/cambiar] sesiones', closed.error.code)
+  // También si no se sabe cómo terminó: la clave pudo haber cambiado, y el enlace queda gastado.
+  const { error: open } = await svc.rpc('end_user_sessions', { p_user_id: userId })
+  if (failed) {
+    console.error('[clave/cambiar] sin confirmar', status, open?.code)
+    return answer(503, 'No pudimos confirmar el cambio. Probá ingresar con la clave nueva. Si no funciona, pedile otro enlace a FaroPulse.')
+  }
+  if (open) {
+    console.error('[clave/cambiar] sesiones', open.code)
     return answer(500, 'Tu clave ya cambió, pero no pudimos confirmar que se cerraran las sesiones abiertas. Avisale a FaroPulse.')
   }
   return NextResponse.json({ ok: true })

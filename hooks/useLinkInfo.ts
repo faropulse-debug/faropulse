@@ -5,7 +5,7 @@ export const post = (url: string, body: object) =>
 
 /** Lo que dice el servidor de un enlace personal. El código va después del # de la dirección. */
 export function useLinkInfo<T>(url: string) {
-  const [info, setInfo] = useState<T | 'cargando' | 'error'>('cargando')
+  const [info, setInfo] = useState<T | 'cargando' | 'error' | 'listo'>('cargando')
   /** El código del enlace que se está viendo. Se usa ese, aunque cambie la dirección. */
   const [token, setToken] = useState('')
 
@@ -27,5 +27,7 @@ export function useLinkInfo<T>(url: string) {
     return () => { cancel.current(); window.removeEventListener('hashchange', restart) }
   }, [load, restart])
 
-  return { info, token, restart }
+  /** El enlace que se ve ya cumplió. Si en el medio se abrió otro, no dice nada de ese. */
+  const finish = () => { if (window.location.hash.slice(1) === token) setInfo('listo') }
+  return { info, token, restart, finish }
 }

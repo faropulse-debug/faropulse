@@ -24,7 +24,7 @@ const abrir = async () => { await act(async () => root.render(<ClavePage />)); a
 
 beforeEach(() => {
   window.history.replaceState(null, '', '#' + TOKEN)
-  info = { estado: 'vigente', nombre: 'Eva' }; cambiar = Response.json({ ok: true }); pedidos = []
+  info = { estado: 'vigente' }; cambiar = Response.json({ ok: true }); pedidos = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     pedidos.push([url, JSON.parse(String(init.body))])
     if (url === '/api/clave/cambiar') { if (cambiar instanceof Error) throw cambiar; return cambiar }
@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); vi.unstubAllGlobals() })
 
 it('cambia la clave y manda a ingresar', async () => {
-  await abrir(); expect(text()).toContain('Hola, Eva'); await enviar()
+  await abrir(); expect(text()).toContain('Elegí una clave nueva'); await enviar()
   expect(pedidos).toEqual([['/api/clave', { token: TOKEN }], ['/api/clave/cambiar', { token: TOKEN, correo: 'eva@demo.test', password: 'clave-nueva' }]])
   expect(text()).toContain('Listo, tu clave cambió.')
   expect(box.querySelector('a')!.getAttribute('href')).toBe('/login')
@@ -59,8 +59,8 @@ it.each([['usada', 'ya se usó'], ['vencida', 'venció'], ['no_existe', 'no sirv
 
 it('si no carga, deja reintentar', async () => {
   info = null; await abrir(); expect(text()).toContain('No se pudo abrir el enlace')
-  info = { estado: 'vigente', nombre: 'Eva' }
-  await act(async () => box.querySelector('button')!.click()); await settle(); expect(text()).toContain('Hola, Eva')
+  info = { estado: 'vigente' }
+  await act(async () => box.querySelector('button')!.click()); await settle(); expect(text()).toContain('Elegí una clave nueva')
 })
 
 it('"Olvidé mi clave" dice a quién pedirle el enlace, y no pide el correo', async () => {
