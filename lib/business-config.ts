@@ -4,12 +4,11 @@
  * ÚNICA fuente de verdad para qué claves existen, qué unidad tienen y qué
  * forma de valor es válida. El CHECK constraint
  * `location_business_config_key_unit_check` en
- * supabase/migrations/20260826000001_location_business_config.sql tiene que
+ * supabase/migrations/20261231000019_cliente_nuevo_sin_datos_ajenos.sql tiene que
  * decir lo mismo — tests/business-config-registry.test.ts lo verifica
  * parseando esa migración contra este archivo.
  *
- * Si agregás una clave acá, agregala también al CHECK de la migración (o a
- * una migración nueva aditiva). Si no lo hacés, el test de sincronización
+ * Si agregás una clave acá, agregala también al CHECK en una migración nueva. Si no lo hacés, el test de sincronización
  * falla — a propósito: la clave quedaría aceptada por la app pero rechazada
  * por la DB (o viceversa), la misma clase de bug de "tres listas" que este
  * diseño existe para evitar.
@@ -29,13 +28,6 @@ export interface BusinessConfigKeyDef {
   label: string
 }
 
-/**
- * Las 5 claves de Parte A. Las 7 restantes del modelo de proyección
- * (comensales_por_dia, inflacion_mensual, delivery_pct, cv_pct_proyeccion,
- * cf_crecimiento_mensual, regalias_pct, diciembre_estacional_pct) son
- * Parte A.2 — no agregarlas acá sin agregar también su CHECK en una
- * migración nueva.
- */
 export const BUSINESS_CONFIG_KEYS = {
   inversion_ars: {
     unit: 'ARS',
@@ -57,6 +49,35 @@ export const BUSINESS_CONFIG_KEYS = {
     unit: 'ratio',
     label: 'Margen de contribución objetivo (escala 0-1, no 0-100)',
   },
+  // Supuestos de la proyección ejecutiva.
+  comensales_por_dia: {
+    unit: 'comensales_dia',
+    label: 'Comensales por día de la semana, de domingo a sábado',
+  },
+  inflacion_mensual: {
+    unit: 'pct',
+    label: 'Inflación mensual',
+  },
+  delivery_pct: {
+    unit: 'pct',
+    label: 'Delivery sobre las ventas de salón',
+  },
+  cv_pct_proyeccion: {
+    unit: 'pct',
+    label: 'Costo de ventas',
+  },
+  cf_crecimiento_mensual: {
+    unit: 'pct',
+    label: 'Crecimiento mensual de los gastos',
+  },
+  regalias_pct: {
+    unit: 'pct',
+    label: 'Regalías sobre ventas',
+  },
+  diciembre_estacional_pct: {
+    unit: 'pct',
+    label: 'Aumento de ventas en diciembre',
+  },
 } as const satisfies Record<string, BusinessConfigKeyDef>
 
 export type BusinessConfigKey = keyof typeof BUSINESS_CONFIG_KEYS
@@ -73,11 +94,7 @@ export function isBusinessConfigKey(key: string): key is BusinessConfigKey {
  * un error legible al caller en vez de un 500 por constraint violation.
  */
 export function isValidBusinessConfigValue(key: BusinessConfigKey, value: unknown): boolean {
-  // Ancho explícito a BusinessConfigUnit: BUSINESS_CONFIG_KEYS hoy solo usa
-  // 'ARS'|'pct'|'ratio' (Parte A), por lo que TS infiere ese subconjunto y
-  // marcaría 'comensales_dia' (A.2, ya soportado por este validador) como
-  // inalcanzable.
-  const unit = BUSINESS_CONFIG_KEYS[key].unit as BusinessConfigUnit
+  const unit: BusinessConfigUnit = BUSINESS_CONFIG_KEYS[key].unit
   switch (unit) {
     case 'ARS':
       return typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -113,7 +130,7 @@ export type BusinessConfigLookup = Partial<
 export function toBusinessConfigLookup(rows: BusinessConfigRow[]): BusinessConfigLookup {
   const lookup: BusinessConfigLookup = {}
   for (const row of rows) {
-    if (!isBusinessConfigKey(row.key)) continue // clave desconocida (p.ej. de una A.2 futura) — se ignora, no se inventa
+    if (!isBusinessConfigKey(row.key)) continue // clave desconocida — se ignora, no se inventa
     lookup[row.key] = { value: row.value, unit: row.unit as BusinessConfigUnit, updatedAt: row.updated_at }
   }
   return lookup

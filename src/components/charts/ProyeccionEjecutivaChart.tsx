@@ -5,6 +5,7 @@ import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip,
   ResponsiveContainer, CartesianGrid, ReferenceLine, Cell,
 } from 'recharts'
+import { assumptionsText, type Assumptions } from '@/lib/projection'
 import { ChartWrapper } from './ChartWrapper'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -39,23 +40,11 @@ interface RecuperoPoint extends DataPoint {
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const INVERSION = 210  // millones ARS
-
 const MONTH_LABELS: Record<string, string> = {
   '01': 'Ene', '02': 'Feb', '03': 'Mar', '04': 'Abr',
   '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Ago',
   '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dic',
 }
-
-// JS getDay() → 0=Dom, 1=Lun, 2=Mar, 3=Mié, 4=Jue, 5=Vie, 6=Sáb
-const COMENSALES_POR_DIA = [35, 20, 20, 35, 60, 110, 140]
-
-const INFLACION_MENSUAL = 0.015
-const DELIVERY_PCT      = 0.08
-const CV_PCT            = 0.34
-const CF_CRECIMIENTO    = 0.025
-const REGALIAS_PCT      = 0.05
-const DIC_ESTACIONAL    = 0.30  // +30% sobre salón en diciembre
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -67,11 +56,11 @@ function periodoLabel(periodo: string): string {
   return `${MONTH_LABELS[m]} ${y.slice(2)}`
 }
 
-function calcComensalesMes(year: number, month: number): number {
+function calcComensalesMes(year: number, month: number, porDia: number[]): number {
   const days = new Date(year, month, 0).getDate()
   let total  = 0
   for (let d = 1; d <= days; d++) {
-    total += COMENSALES_POR_DIA[new Date(year, month - 1, d).getDay()]
+    total += porDia[new Date(year, month - 1, d).getDay()]
   }
   return total
 }
@@ -92,7 +81,7 @@ function buildComensalesByMonth(rows: RawComensalRow[]): Map<string, number> {
   return map
 }
 
-function transformRealData(rows: FinancialRow[], comensalesByMonth: Map<string, number>): DataPoint[] {
+function transformRealData(rows: FinancialRow[], comensalesByMonth: Map<string, number>, a: Assumptions): DataPoint[] {
   const byPeriod = new Map<string, Record<string, number>>()
   for (const row of rows) {
     if (!byPeriod.has(row.periodo)) byPeriod.set(row.periodo, {})
@@ -104,7 +93,7 @@ function transformRealData(rows: FinancialRow[], comensalesByMonth: Map<string, 
     const ventasARS = d['VENTAS_NOCHE'] || 0
     const cfARS     = d['TOTAL_GASTOS'] || 0
     const [y, m]    = periodo.split('-').map(Number)
-    const comensales = comensalesByMonth.get(periodo) ?? calcComensalesMes(y, m)
+    const comensales = comensalesByMonth.get(periodo) ?? calcComensalesMes(y, m, a.comensales_por_dia)
     return {
       periodo,
       label:      periodoLabel(periodo),
@@ -118,7 +107,7 @@ function transformRealData(rows: FinancialRow[], comensalesByMonth: Map<string, 
   })
 }
 
-function buildProjections(realData: DataPoint[]): DataPoint[] {
+function buildProjections(realData: DataPoint[], a: Assumptions): DataPoint[] {
   if (!realData.length) return []
 
   const last       = realData[realData.length - 1]
@@ -137,14 +126,14 @@ function buildProjections(realData: DataPoint[]): DataPoint[] {
 
   for (let i = 1; i <= monthsToProject; i++) {
     const [year, month] = addMonths(ly, lm, i)
-    const comensales    = calcComensalesMes(year, month)
-    const ticket        = lastTicket * Math.pow(1 + INFLACION_MENSUAL, i)
-    const estacional    = month === 12 ? 1 + DIC_ESTACIONAL : 1
+    const comensales    = calcComensalesMes(year, month, a.comensales_por_dia)
+    const ticket        = lastTicket * Math.pow(1 + a.inflacion_mensual / 100, i)
+    const estacional    = month === 12 ? 1 + a.diciembre_estacional_pct / 100 : 1
     const ventasSalon   = comensales * ticket * estacional
-    const totalVentas   = ventasSalon * (1 + DELIVERY_PCT)
-    const cv            = totalVentas * CV_PCT
-    const cf            = lastCF * 1_000_000 * Math.pow(1 + CF_CRECIMIENTO, i)
-    const regalias      = totalVentas * REGALIAS_PCT
+    const totalVentas   = ventasSalon * (1 + a.delivery_pct / 100)
+    const cv            = totalVentas * (a.cv_pct_proyeccion / 100)
+    const cf            = lastCF * 1_000_000 * Math.pow(1 + a.cf_crecimiento_mensual / 100, i)
+    const regalias      = totalVentas * (a.regalias_pct / 100)
     const resultado     = totalVentas - cv - cf - regalias
     const periodo       = `${year}-${String(month).padStart(2, '0')}`
 
@@ -219,14 +208,16 @@ interface ProyeccionEjecutivaChartProps {
   data:            FinancialRow[]
   comensalesData?: RawComensalRow[]
   isLoading?:      boolean
+  assumptions:     Assumptions
 }
 
-export default function ProyeccionEjecutivaChart({ data, comensalesData = [], isLoading }: ProyeccionEjecutivaChartProps) {
+export default function ProyeccionEjecutivaChart({ data, comensalesData = [], isLoading, assumptions }: ProyeccionEjecutivaChartProps) {
+  const INVERSION = assumptions.inversion_ars / 1_000_000  // millones ARS
   const [view, setView] = useState<'facturacion' | 'recupero' | 'comensales'>('facturacion')
 
   const comensalesByMonth = useMemo(() => buildComensalesByMonth(comensalesData), [comensalesData])
-  const realData = useMemo(() => transformRealData(data, comensalesByMonth), [data, comensalesByMonth])
-  const projData = useMemo(() => buildProjections(realData), [realData])
+  const realData = useMemo(() => transformRealData(data, comensalesByMonth, assumptions), [data, comensalesByMonth, assumptions])
+  const projData = useMemo(() => buildProjections(realData, assumptions), [realData, assumptions])
   const allData  = useMemo(() => [...realData, ...projData], [realData, projData])
 
   const recuperoData = useMemo<RecuperoPoint[]>(() => {
@@ -235,7 +226,7 @@ export default function ProyeccionEjecutivaChart({ data, comensalesData = [], is
       acum += d.resultado
       return { ...d, acumulado: acum, pctRecupero: (acum / INVERSION) * 100 }
     })
-  }, [allData])
+  }, [allData, INVERSION])
 
   const totalRealVentas = useMemo(() => realData.reduce((s, d) => s + d.ventas,    0), [realData])
   const totalProyVentas = useMemo(() => projData.reduce((s, d) => s + d.ventas,    0), [projData])
@@ -247,7 +238,7 @@ export default function ProyeccionEjecutivaChart({ data, comensalesData = [], is
     const breakEven = recuperoData.find(d => d.acumulado >= INVERSION)
     const mejorMes  = [...projData].sort((a, b) => b.ventas - a.ventas)[0] ?? null
     return { breakEven, mejorMes }
-  }, [recuperoData, projData])
+  }, [recuperoData, projData, INVERSION])
 
   const firstPeriodo = allData[0]?.periodo ?? ''
   const lastPeriodo  = allData[allData.length - 1]?.periodo ?? ''
@@ -443,8 +434,7 @@ export default function ProyeccionEjecutivaChart({ data, comensalesData = [], is
         <div style={{ marginTop: 16, padding: '12px 16px', background: 'rgba(255,255,255,0.02)', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
           <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.3)', letterSpacing: 1.5, marginBottom: 6 }}>SUPUESTOS DE PROYECCIÓN</div>
           <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', lineHeight: 1.6 }}>
-            Inflación 1.5%/mes · CV 34% · CF crece 2.5%/mes · Regalías 5% · Delivery +8% sobre salón ·
-            Diciembre +30% estacional · Comensales/día: Lun-Mar 20 · Mié 35 · Jue 60 · Vie 110 · Sáb 140 · Dom 35
+            {assumptionsText(assumptions)}
           </div>
         </div>
       </div>

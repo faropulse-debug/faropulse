@@ -23,7 +23,7 @@ export interface Local {
   discount: { rate: number; steps: number[]; courtesy: number }
   /** Costos sobre la venta sin descuentos; gastos sobre la venta promedio. null = sin P&L. */
   pnl: { costs: number; expenses: number } | null
-  config: Record<string, { value: number; unit: string }> | null
+  config: Record<string, { value: number | number[]; unit: string }> | null
 }
 
 const config = (inversion: number) => ({
@@ -32,6 +32,13 @@ const config = (inversion: number) => ({
   cv_umbral_saludable_pct: { value: 33,        unit: 'pct' },
   cv_umbral_elevado_pct:   { value: 38,        unit: 'pct' },
   mc_objetivo_pct:         { value: 0.65,      unit: 'ratio' },
+  comensales_por_dia:       { value: [40, 25, 25, 30, 45, 80, 95], unit: 'comensales_dia' },
+  inflacion_mensual:        { value: 2,  unit: 'pct' },
+  delivery_pct:             { value: 20, unit: 'pct' },
+  cv_pct_proyeccion:        { value: 32, unit: 'pct' },
+  cf_crecimiento_mensual:   { value: 2,  unit: 'pct' },
+  regalias_pct:             { value: 0,  unit: 'pct' },
+  diciembre_estacional_pct: { value: 15, unit: 'pct' },
 })
 
 export const LOCALES: Local[] = [

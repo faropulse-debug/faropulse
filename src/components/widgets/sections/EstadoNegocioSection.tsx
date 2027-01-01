@@ -996,7 +996,7 @@ export function EstadoNegocioSection({ locationId }: Props) {
   )
 
   const orderDriver = useMemo(() => {
-    if (pedidos == null || prevPed == null) return null
+    if (pedidos == null || !prevPed) return null
     const delta = pedidos - prevPed
     if (delta === 0) return { text: 'Vinieron los mismos pedidos', color: AMBER }
     return {
@@ -1071,6 +1071,9 @@ export function EstadoNegocioSection({ locationId }: Props) {
   const pendingDays = pendingDaysSince(executiveData?.latestDataDate ?? null)
   const uploadDate = formatUploadDate(executiveData?.lastUpload ?? null)
   const showSkeleton = isLoading || executiveLoading
+  const noSales = Boolean(data) && months.length === 0 && !data?.ventasFailed.mensuales
+  const freshnessLoading = showSkeleton || (months.length > 0 && !executiveData && !executiveError)
+  const needsAttention = pendingDays > 0 || (!freshnessLoading && !executiveData?.latestDataDate)
   const hasPeriods = Boolean(current && previous && yearAgo)
 
   return (
@@ -1119,12 +1122,12 @@ export function EstadoNegocioSection({ locationId }: Props) {
           title={uploadDate ? `Última carga recibida: ${uploadDate}` : undefined}
           style={{
             padding: '10px 13px',
-            background: pendingDays > 0 ? 'rgba(245,130,10,0.08)' : 'rgba(90,138,60,0.08)',
-            border: `1px solid ${pendingDays > 0 ? 'rgba(245,130,10,0.3)' : 'rgba(90,138,60,0.3)'}`,
+            background: needsAttention ? 'rgba(245,130,10,0.08)' : 'rgba(90,138,60,0.08)',
+            border: `1px solid ${needsAttention ? 'rgba(245,130,10,0.3)' : 'rgba(90,138,60,0.3)'}`,
             borderRadius: '8px',
           }}
         >
-          <CalendarClock size={18} color={pendingDays > 0 ? AMBER : GREEN} aria-hidden="true" />
+          <CalendarClock size={18} color={needsAttention ? AMBER : GREEN} aria-hidden="true" />
           <div style={{ minWidth: 0 }}>
             <div style={{
               fontFamily: 'var(--font-display)',
@@ -1133,22 +1136,24 @@ export function EstadoNegocioSection({ locationId }: Props) {
               fontWeight: 700,
               color: 'rgba(255,255,255,0.9)',
             }}>
-              {executiveLoading
+              {freshnessLoading
                 ? 'Consultando última carga...'
                 : executiveData?.latestDataDate
                   ? `Datos actualizados al ${formatCutoff(executiveData.latestDataDate)}`
-                  : 'Corte de datos no disponible'}
+                  : noSales ? 'Todavía no cargaste ventas' : 'Corte de datos no disponible'}
             </div>
             <div style={{
               marginTop: '2px',
               fontFamily: 'var(--font-body)',
               fontSize: '0.68rem',
-              color: pendingDays > 0 ? 'rgba(245,130,10,0.82)' : 'rgba(255,255,255,0.42)',
+              color: needsAttention ? 'rgba(245,130,10,0.82)' : 'rgba(255,255,255,0.42)',
             }}>
-              {executiveLoading
+              {freshnessLoading
                 ? 'Validando el corte operativo'
                 : pendingDays > 0
                 ? `${pendingDays} ${pendingDays === 1 ? 'día pendiente' : 'días pendientes'} de carga`
+                : noSales ? 'Cuando las cargues, acá vas a ver tu resumen'
+                : !executiveData?.latestDataDate ? 'No se pudo cargar'
                 : uploadDate ? `Última carga recibida: ${uploadDate}` : 'Carga al día'}
             </div>
           </div>

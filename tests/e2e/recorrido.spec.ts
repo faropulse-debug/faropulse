@@ -150,6 +150,7 @@ test('guarda el P&L del mes', async () => {
   const campos = page.locator('input[type=number]')
   await campos.nth(0).fill('45000')
   await campos.nth(5).fill('12000')
+  await page.locator('label', { hasText: '% Regalías' }).locator('..').locator('input').fill('5')
   await page.getByRole('button', { name: 'Confirmar y Guardar' }).click()
   await expect(page.getByText('guardado', { exact: false })).toBeVisible()
   const filas = must(await svc.from('financial_results').select('periodo, monto').eq('location_id', local.Centro))
