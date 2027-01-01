@@ -270,16 +270,17 @@ describe('SF-1 · alta de un cliente', () => {
   })
 
   it('un dueño que no aceptó se ve, y se le genera otro enlace con el correo corregido', async () => {
-    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'mal@demo.test', vence: '2020-01-01T00:00:00Z' }]
+    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'mal@demo.test', vence: '2020-01-01T00:00:00Z', locales: 'Centro, Norte' }]
     await adentro()
-    expect(text()).toContain('Ana todavía no aceptó la invitación, y el enlace venció.')
+    expect(text()).toContain('Ana todavía no aceptó la invitación para Centro, Norte, y el enlace venció.')
+    await click('Generar otro enlace'); await click('Volver'); expect(ultimaAlta).toBeNull(); expect(text()).toContain('Cancelar invitación')
     await click('Generar otro enlace'); await fill('#correo-i1', 'ana@demo.test'); await click('Generar enlace')
     expect(ultimaAlta).toEqual({ p_invitation_id: 'i1', p_email: 'ana@demo.test' })
     expect(link()).toContain(TOKEN)
   })
 
   it('al generar otro enlace, el anterior desaparece de la pantalla', async () => {
-    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'mal@demo.test', vence: '2099-01-01T00:00:00Z' }]
+    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'mal@demo.test', vence: '2099-01-01T00:00:00Z', locales: 'Centro' }]
     await adentro(); await completar()
     alta = { status: 200, body: 'c'.repeat(64) }
     await click('Generar otro enlace'); await click('Generar enlace')
@@ -287,7 +288,7 @@ describe('SF-1 · alta de un cliente', () => {
     expect(link()).toContain('c'.repeat(64))
   })
   it('suma otro dueño en los locales elegidos y cancela una invitación', async () => {
-    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'ana@demo.test', vence: '2099-01-01T00:00:00Z' }]
+    pendientes = [{ invitation_id: 'i1', org_id: 'o1', nombre: 'Ana', correo: 'ana@demo.test', vence: '2099-01-01T00:00:00Z', locales: 'Centro' }]
     await adentro()
     await click('Sumar otro dueño'); await fill('#dueno-o1', 'Nora'); await fill('#dueno-correo-o1', 'nora@demo.test'); await click('Crear invitación')
     expect(text()).toContain('Elegí al menos un local.')

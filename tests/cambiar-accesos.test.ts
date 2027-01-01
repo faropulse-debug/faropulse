@@ -105,6 +105,27 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-9 · cambiar y 
     expect(await rolDe('eva')).toBeNull()
   }, 30_000)
 
+  it('quitar el acceso a un local no toca lo que la invitación dice de los otros, ni la que hizo el administrador', async () => {
+    const alta = async (quien: string) => {
+      const { data, error } = await svc.auth.admin.createUser({ email: correo(quien), password: CLAVE, email_confirm: true })
+      if (error) throw error
+      must(await svc.from('memberships').insert({ user_id: data.user.id, org_id: org, location_id: centro, role: 'staff', is_active: false }))
+      return data.user.id
+    }
+    const activar = async (id: string) => must(await svc.from('memberships').update({ is_active: true }).eq('user_id', id).eq('location_id', centro))
+    const activos = async (id: string) => must(await svc.from('memberships').select('location_id, role').eq('user_id', id).eq('is_active', true))
+    const [leo, mia] = [await alta('leo'), await alta('mia')]
+    const equipo = must(await db.duena.rpc('team_invite', { p_name: 'Leo', p_email: correo('leo'), p_access: [{ local: centro, rol: 'staff' }, { local: norte, rol: 'staff' }] })) as string
+    const dueno = must(await db.admin.rpc('platform_invite_owner', { p_org_id: org, p_locations: [centro, norte], p_name: 'Mia', p_email: correo('mia') })) as string
+    // El socio es dueño solo de Centro.
+    for (const id of [leo, mia]) { await activar(id); must(await db.socio.rpc('team_remove', { p_location_id: centro, p_user_id: id })) }
+    expect(await aceptar(equipo, correo('leo'))).toMatchObject({ status: 200 })
+    expect(await activos(leo)).toEqual([{ location_id: norte, role: 'staff' }])
+    expect(await aceptar(dueno, correo('mia'))).toMatchObject({ status: 200 })
+    expect((await activos(mia)).map(m => m.role)).toEqual(['owner', 'owner'])
+    for (const l of [centro, norte]) must(await db.admin.rpc('platform_remove_owner', { p_location_id: l, p_user_id: mia }))
+  }, 40_000)
+
   it('un local nunca queda sin dueño, ni con dos bajas a la vez', async () => {
     const quitar = (quien: Quien, l = centro) => db.admin.rpc('platform_remove_owner', { p_location_id: l, p_user_id: ids[quien] })
     expect((await quitar('duena', norte)).error?.message).toBe('Es la única persona dueña de ese local. Sumá otra antes de quitarla.')
@@ -125,8 +146,14 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-9 · cambiar y 
     expect(duenos.filter(d => d.location_id === norte).map(d => d.correo).sort()).toEqual([correo('duena'), correo('nora')].sort())
     expect((await cambios())[0]).toBe('Nora|Norte|null|owner|FaroPulse')
 
-    must(await invitar(correo('otro')))
-    const pendiente = (must(await db.admin.rpc('platform_pending_owners')) as { invitation_id: string; correo: string }[]).find(p => p.correo === correo('otro'))!
+    expect((await invitar(correo('nora'))).error?.message).toBe('Esa persona ya es dueña de: Norte.')
+    must(await invitar(correo('otro'), [centro, norte]))
+    const pendiente = (must(await db.admin.rpc('platform_pending_owners')) as { invitation_id: string; correo: string; locales: string }[]).find(p => p.correo === correo('otro'))!
+    expect(pendiente.locales).toBe('Centro, Norte')
+    // Renovar deja la invitación a nombre de quien genera el enlace.
+    must(await svc.from('invitations').update({ created_by: ids.duena }).eq('id', pendiente.invitation_id))
+    must(await db.admin.rpc('platform_renew_owner_link', { p_invitation_id: pendiente.invitation_id, p_email: correo('otro') }))
+    expect(must(await svc.from('invitations').select('created_by').eq('id', pendiente.invitation_id))).toEqual([{ created_by: ids.admin }])
     must(await db.admin.rpc('platform_cancel_owner_invitation', { p_invitation_id: pendiente.invitation_id }))
     expect((await db.admin.rpc('platform_cancel_owner_invitation', { p_invitation_id: pendiente.invitation_id })).error?.code).toBe('P0001')
   }, 40_000)

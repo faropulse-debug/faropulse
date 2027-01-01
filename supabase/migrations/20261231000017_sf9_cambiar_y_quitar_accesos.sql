@@ -46,19 +46,35 @@ DROP TRIGGER IF EXISTS trg_log_membership_change ON public.memberships;
 CREATE TRIGGER trg_log_membership_change AFTER INSERT OR UPDATE OR DELETE ON public.memberships
   FOR EACH ROW EXECUTE FUNCTION public.log_membership_change();
 
--- Quita el acceso. También vence las invitaciones que esa persona tenga para ese local: si no,
--- con un enlace viejo volvería a entrar.
-CREATE OR REPLACE FUNCTION public.membership_deactivate(p_location_id uuid, p_user_id uuid)
+-- Quita el acceso a un local, y ese local de las invitaciones que la persona tenga sin usar: si no,
+-- con un enlace viejo volvería a entrar. Lo demás que diga la invitación queda como estaba. Las de
+-- dueño son del administrador: solo las toca su propia baja.
+--
+-- Primero las invitaciones y después el acceso, en el mismo orden que accept_invitation: así, si
+-- las dos cosas pasan a la vez, una espera a la otra.
+CREATE OR REPLACE FUNCTION public.membership_deactivate(p_location_id uuid, p_user_id uuid, p_owner_invitations boolean)
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+DECLARE
+  v_invitation uuid;
 BEGIN
+  FOR v_invitation IN
+    SELECT i.id FROM invitations i
+    WHERE i.accepted_at IS NULL AND i.email = (SELECT lower(email) FROM auth.users WHERE id = p_user_id)
+      AND EXISTS (SELECT 1 FROM invitation_locations il WHERE il.invitation_id = i.id AND il.location_id = p_location_id
+                  AND (p_owner_invitations OR il.role <> 'owner'))
+    ORDER BY i.id FOR UPDATE
+  LOOP
+    IF EXISTS (SELECT 1 FROM invitation_locations WHERE invitation_id = v_invitation AND location_id <> p_location_id) THEN
+      DELETE FROM invitation_locations WHERE invitation_id = v_invitation AND location_id = p_location_id;
+    ELSE
+      UPDATE invitations SET expires_at = LEAST(expires_at, now()) WHERE id = v_invitation;
+    END IF;
+  END LOOP;
   UPDATE memberships SET is_active = false WHERE location_id = p_location_id AND user_id = p_user_id;
-  UPDATE invitations i SET expires_at = LEAST(i.expires_at, now())
-  WHERE i.accepted_at IS NULL AND i.email = (SELECT lower(email) FROM auth.users WHERE id = p_user_id)
-    AND EXISTS (SELECT 1 FROM invitation_locations il WHERE il.invitation_id = i.id AND il.location_id = p_location_id);
 END;
 $function$;
 
@@ -104,7 +120,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM memberships WHERE location_id = p_location_id AND user_id = p_user_id AND is_active AND role <> 'owner') THEN
     RAISE EXCEPTION 'Esa persona ya no tiene un acceso que puedas quitar.';
   END IF;
-  PERFORM membership_deactivate(p_location_id, p_user_id);
+  PERFORM membership_deactivate(p_location_id, p_user_id, false);
 END;
 $function$;
 
@@ -162,6 +178,7 @@ DECLARE
   v_token text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
   v_locations uuid[];
   v_busy text;
+  v_owner boolean;
   v_invitation uuid;
 BEGIN
   IF NOT is_platform_admin() THEN
@@ -179,9 +196,10 @@ BEGIN
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended('invitar:' || p_org_id || v_email, 0));
-  SELECT string_agg(l.name, ', ' ORDER BY l.name) INTO v_busy
+  SELECT string_agg(l.name, ', ' ORDER BY l.name), bool_and(m.role = 'owner') INTO v_busy, v_owner
   FROM memberships m JOIN auth.users u ON u.id = m.user_id JOIN locations l ON l.id = m.location_id
   WHERE lower(u.email) = v_email AND m.is_active AND m.location_id = ANY (v_locations);
+  IF v_busy IS NOT NULL AND v_owner THEN RAISE EXCEPTION 'Esa persona ya es dueña de: %.', v_busy; END IF;
   IF v_busy IS NOT NULL THEN
     RAISE EXCEPTION 'Esa persona ya tiene acceso a: %. Para que sea dueña, primero hay que quitarle ese acceso.', v_busy;
   END IF;
@@ -194,6 +212,53 @@ BEGIN
   VALUES (p_org_id, v_email, v_name, invitation_token_hash(v_token), auth.uid(), now() + interval '7 days')
   RETURNING id INTO v_invitation;
   INSERT INTO invitation_locations (invitation_id, location_id, role) SELECT v_invitation, l, 'owner' FROM unnest(v_locations) l;
+  RETURN v_token;
+END;
+$function$;
+
+-- Los dueños que todavía no aceptaron, ahora con sus locales: la misma persona puede tener dos.
+DROP FUNCTION IF EXISTS public.platform_pending_owners();
+CREATE FUNCTION public.platform_pending_owners()
+ RETURNS TABLE(invitation_id uuid, org_id uuid, nombre text, correo text, vence timestamptz, locales text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NOT is_platform_admin() THEN
+    RAISE EXCEPTION 'No autorizado' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT i.id, i.org_id, i.full_name, i.email, i.expires_at, string_agg(l.name, ', ' ORDER BY l.name)
+  FROM invitations i JOIN invitation_locations il ON il.invitation_id = i.id AND il.role = 'owner' JOIN locations l ON l.id = il.location_id
+  WHERE i.accepted_at IS NULL GROUP BY i.id ORDER BY i.created_at;
+END;
+$function$;
+
+-- Igual que antes, y además queda a nombre de quien genera el enlace: es lo que dice el registro.
+CREATE OR REPLACE FUNCTION public.platform_renew_owner_link(p_invitation_id uuid, p_email text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_email text := lower(btrim(COALESCE(p_email, '')));
+  v_token text := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+BEGIN
+  IF NOT is_platform_admin() THEN
+    RAISE EXCEPTION 'No autorizado' USING ERRCODE = '42501';
+  END IF;
+  IF length(v_email) > 254 OR v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' THEN RAISE EXCEPTION 'Revisá el correo del dueño.'; END IF;
+  IF EXISTS (SELECT 1 FROM platform_admins a JOIN auth.users u ON u.id = a.user_id WHERE lower(u.email) = v_email) THEN
+    RAISE EXCEPTION 'Ese correo es de una cuenta de administración. Usá otro.';
+  END IF;
+
+  UPDATE invitations i
+  SET token_hash = invitation_token_hash(v_token), email = v_email, created_by = auth.uid(), expires_at = now() + interval '7 days'
+  WHERE i.id = p_invitation_id AND i.accepted_at IS NULL
+    AND EXISTS (SELECT 1 FROM invitation_locations l WHERE l.invitation_id = i.id AND l.role = 'owner');
+  IF NOT FOUND THEN RAISE EXCEPTION 'Esa invitación ya se usó.'; END IF;
   RETURN v_token;
 END;
 $function$;
@@ -232,7 +297,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM memberships WHERE location_id = p_location_id AND user_id <> p_user_id AND is_active AND role = 'owner') THEN
     RAISE EXCEPTION 'Es la única persona dueña de ese local. Sumá otra antes de quitarla.';
   END IF;
-  PERFORM membership_deactivate(p_location_id, p_user_id);
+  PERFORM membership_deactivate(p_location_id, p_user_id, true);
 END;
 $function$;
 
@@ -250,7 +315,8 @@ DECLARE
   v_busy text;
 BEGIN
   SELECT * INTO inv FROM invitations WHERE token_hash = invitation_token_hash(p_token) FOR UPDATE;
-  IF NOT FOUND OR inv.accepted_at IS NOT NULL OR inv.expires_at <= now() OR NOT invitation_still_backed(inv.id) THEN
+  -- La hora de este instante, no la del comienzo: pudo esperar a que terminara una baja.
+  IF NOT FOUND OR inv.accepted_at IS NOT NULL OR inv.expires_at <= clock_timestamp() OR NOT invitation_still_backed(inv.id) THEN
     RAISE EXCEPTION 'Este enlace ya no sirve.';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = p_user_id AND lower(email) = inv.email) THEN
@@ -280,14 +346,14 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.log_membership_change(), public.membership_deactivate(uuid, uuid), public.membership_lock(uuid),
+REVOKE ALL ON FUNCTION public.log_membership_change(), public.membership_deactivate(uuid, uuid, boolean), public.membership_lock(uuid),
   public.accept_invitation(text, uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.team_set_role(uuid, uuid, text), public.team_remove(uuid, uuid), public.team_changes(uuid),
-  public.platform_owners(), public.platform_invite_owner(uuid, uuid[], text, text), public.platform_cancel_owner_invitation(uuid),
+  public.platform_owners(), public.platform_pending_owners(), public.platform_invite_owner(uuid, uuid[], text, text), public.platform_cancel_owner_invitation(uuid),
   public.platform_remove_owner(uuid, uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.membership_deactivate(uuid, uuid), public.membership_lock(uuid), public.accept_invitation(text, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.membership_deactivate(uuid, uuid, boolean), public.membership_lock(uuid), public.accept_invitation(text, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.team_set_role(uuid, uuid, text), public.team_remove(uuid, uuid), public.team_changes(uuid),
-  public.platform_owners(), public.platform_invite_owner(uuid, uuid[], text, text), public.platform_cancel_owner_invitation(uuid),
+  public.platform_owners(), public.platform_pending_owners(), public.platform_invite_owner(uuid, uuid[], text, text), public.platform_cancel_owner_invitation(uuid),
   public.platform_remove_owner(uuid, uuid) TO authenticated, service_role;
 
 NOTIFY pgrst, 'reload schema';
