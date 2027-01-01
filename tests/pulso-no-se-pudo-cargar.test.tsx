@@ -10,7 +10,15 @@ const EMPTY: Result = { data: [], error: null }
 let answers: Record<string, (args: Args) => Promise<Result>>
 let refresh: () => Promise<{ error: unknown }>
 vi.mock('@/lib/supabase', () => ({ getSupabase: () => ({
-  rpc: (name: string, args: Args) => (answers[name] ?? (async () => EMPTY))(args),
+  rpc: (name: string, args: Args) => {
+    const answer = (answers[name] ?? (async () => EMPTY))(args)
+    // El último día hasta hoy se pide filtrado: .lte().order().limit(1)
+    return Object.assign(answer, { lte: (column: string, max: string) => ({ order: () => ({ limit: async (n: number): Promise<Result> => {
+      const { data, error } = await answer
+      const rows = (data ?? []) as Record<string, string>[]
+      return { error, data: data && rows.filter(r => r[column] <= max).sort((a, b) => b[column].localeCompare(a[column])).slice(0, n) }
+    } }) }) })
+  },
   auth: { refreshSession: () => refresh() },
 }) }));
 vi.mock('@/lib/usage', () => ({ firstNumberTimer: () => () => {}, getUsageUser: () => null, trackSessionError: () => {} }));
@@ -169,4 +177,54 @@ it('mientras carga no muestra ceros', async () => {
   await open()
   expect(text()).toContain('—')
   expect(text()).not.toMatch(/\$0|%/)
+})
+
+it('una venta con fecha futura no corre el corte', async () => {
+  for (const d of days()) if (d > '2026-12-10') sales.delete(d)
+  sell('2026-12-20', '2026-12-20', 300_000)
+  await open()
+  // 10 días a 300 mil contra 10 a 200 mil. Con corte hoy, día 16, daría -6%.
+  expect(text()).toContain('01/12/2026 - 10/12/2026')
+  expect(text()).toContain('$3.0M')
+  expect(times('50.0%')).toBe(3)
+})
+
+it('con una venta futura y el mes vacío, muestra el último mes cargado', async () => {
+  for (const d of days()) if (d.startsWith('2026-12')) sales.delete(d)
+  sell('2026-12-20', '2026-12-20', 300_000)
+  await open()
+  expect(text()).toContain('El Pulso — Noviembre de 2026')
+  expect(text()).toContain('$6.0M')
+})
+
+it('con una venta futura, si no se sabe el último día, lo dice', async () => {
+  for (const d of days()) if (d > '2026-12-10') sales.delete(d)
+  sell('2026-12-20', '2026-12-20', 300_000)
+  const daily = answers.get_daily_sales_full
+  let calls = 0
+  answers.get_daily_sales_full = async args => calls++ ? FAILED : daily(args)
+  await open()
+  expect(times('No se pudo cargar')).toBe(5)
+  expect(text()).not.toMatch(/\$0|%/)
+})
+
+it('al refrescar no junta la historia nueva con los importes viejos', async () => {
+  const march = days().filter(d => d.startsWith('2026-03'))
+  for (const d of march) sales.delete(d)
+  await open()
+  await choose('6 meses')
+  expect(text()).not.toContain('%')
+
+  // Se carga marzo y se vuelve a la pestaña: el tablero ya lo tiene, El Pulso todavía espera.
+  for (const d of march) sales.set(d, 100_000)
+  let release = () => {}
+  const wait = new Promise<void>(resolve => { release = resolve })
+  answers.get_ventas_periodo = async args => { await wait; return period(args) }
+  await act(async () => { vi.setSystemTime(new Date('2026-12-16T18:00:00Z')); document.dispatchEvent(new Event('visibilitychange')) })
+  expect(text()).toContain('$35.4M')
+  expect(text()).not.toContain('%')
+
+  await act(async () => { release(); await wait })
+  const current = 153 * 200_000 + 16 * 300_000, previous = 167 * 100_000
+  expect(text()).toContain(`${((current - previous) / previous * 100).toFixed(1)}%`)
 })

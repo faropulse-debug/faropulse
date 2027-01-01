@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import type { DashboardData } from '@/hooks/useDashboardData'
 import { useDashboardDataCtx } from '@/providers/DashboardDataProvider'
 import { getSupabase } from '@/lib/supabase'
 import { logger } from '@/lib/logger'
@@ -19,7 +20,11 @@ interface Loaded {
   ranges: Record<PulsoPeriod, PulsoRange>
   current: Record<PulsoPeriod, PulsoTotals | null>
   previous: Record<PulsoPeriod, PulsoTotals | null>
+  /** Se decide con la misma carga del tablero que pidió los números: mezclar dos daría un porcentaje falso. */
+  canCompare: Record<PulsoPeriod, boolean>
 }
+
+type History = Pick<DashboardData, 'dailyFull' | 'ventasMensuales'>
 
 export interface PulsoView {
   status: 'loading' | 'failed' | 'ok'
@@ -47,11 +52,30 @@ const toTotals = (row: PeriodRow | null): PulsoTotals | null => row && {
   ventas: Number(row.ventas), tickets: Number(row.pedidos), comensales: Number(row.comensales),
 }
 
-async function loadPulso(locationId: string): Promise<Loaded | null> {
+/**
+ * El último día con ventas hasta hoy; null si no hay, undefined si no se pudo saber. `hasta` no
+ * pasa de hoy: si hoy no se vendió y aun así dice hoy, hay ventas con fecha futura y se busca aparte.
+ */
+async function readLastDay(locationId: string, today: string): Promise<string | null | undefined> {
+  const row = await readPeriod(locationId, { from: today, to: today })
+  if (!row) return undefined
+  const hasta = row.hasta?.slice(0, 10) ?? null
+  if (hasta !== today || Number(row.pedidos) > 0) return hasta
+  try {
+    const { data, error } = await getSupabase().rpc('get_daily_sales_full', { p_location_id: locationId })
+      .lte('fecha', today).order('fecha', { ascending: false }).limit(1)
+    if (error) logger.warn('[usePulso] get_daily_sales_full:', error.message)
+    return error ? undefined : (data as { fecha: string }[])[0]?.fecha.slice(0, 10) ?? null
+  } catch (error) {
+    logger.warn('[usePulso] get_daily_sales_full:', error)
+    return undefined
+  }
+}
+
+async function loadPulso(locationId: string, history: History): Promise<Loaded | null> {
   const today = todayInArgentina()
-  const freshness = await readPeriod(locationId, { from: today, to: today })
-  if (!freshness) return null
-  const last = freshness.hasta?.slice(0, 10) ?? null
+  const last = await readLastDay(locationId, today)
+  if (last === undefined) return null
   const ranges = pulsoRanges(last ?? today)
   const [current, previous] = await Promise.all([
     Promise.all(PERIODS.map(p => readPeriod(locationId, ranges[p]))),
@@ -59,7 +83,9 @@ async function loadPulso(locationId: string): Promise<Loaded | null> {
   ])
   const byPeriod = (rows: (PeriodRow | null)[]) =>
     Object.fromEntries(PERIODS.map((p, i) => [p, toTotals(rows[i])])) as Record<PulsoPeriod, PulsoTotals | null>
-  return { locationId, last, ranges, current: byPeriod(current), previous: byPeriod(previous) }
+  const firstDay = history.dailyFull[0]?.fecha.slice(0, 10), months = history.ventasMensuales.map(v => v.mes)
+  const canCompare = Object.fromEntries(PERIODS.map(p => [p, hasFullPrevious(p, ranges[p], firstDay, months)])) as Record<PulsoPeriod, boolean>
+  return { locationId, last, ranges, current: byPeriod(current), previous: byPeriod(previous), canCompare }
 }
 
 /** Los números de El Pulso. Espera al tablero, que renueva la sesión si venció. */
@@ -70,7 +96,7 @@ export function usePulso(locationId: string, period: PulsoPeriod): PulsoView {
   useEffect(() => {
     if (!locationId || !data || isLoading) return
     let cancelled = false
-    void loadPulso(locationId).then(loaded => { if (!cancelled) setResult({ locationId, loaded }) })
+    void loadPulso(locationId, data).then(loaded => { if (!cancelled) setResult({ locationId, loaded }) })
     return () => { cancelled = true }
   }, [locationId, data, isLoading])
 
@@ -83,6 +109,5 @@ export function usePulso(locationId: string, period: PulsoPeriod): PulsoView {
   const range = loaded.ranges[period]
   const totals = loaded.current[period]
   if (!totals) return { status: 'failed', ...empty, last: loaded.last, range }
-  const canCompare = hasFullPrevious(period, range, data.dailyFull[0]?.fecha.slice(0, 10), data.ventasMensuales.map(v => v.mes))
-  return { status: 'ok', last: loaded.last, range, totals, changes: pulsoChanges(totals, canCompare ? loaded.previous[period] : null) }
+  return { status: 'ok', last: loaded.last, range, totals, changes: pulsoChanges(totals, loaded.canCompare[period] ? loaded.previous[period] : null) }
 }
