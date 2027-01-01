@@ -85,7 +85,7 @@ describe.runIf(process.env.RUN_INTEGRATION_TESTS === 'true')('SF-9 · cambiar y 
       db.eva.rpc('team_changes', { p_location_id: norte }),
       db.duena.rpc('platform_owners'), db.duena.rpc('platform_remove_owner', { p_location_id: centro, p_user_id: ids.socio }),
       db.duena.rpc('platform_invite_owner', { p_org_id: org, p_locations: [centro], p_name: 'x', p_email: correo('x') }),
-      db.duena.rpc('membership_deactivate', { p_location_id: centro, p_user_id: ids.socio }),
+      db.duena.rpc('membership_deactivate', { p_location_id: centro, p_user_id: ids.socio, p_owner_invitations: true }),
       db.duena.from('membership_changes').select('id'),
     ])
     expect(intentos.map(i => i.error?.code)).toEqual(Array(intentos.length).fill('42501'))
