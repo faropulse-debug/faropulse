@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/hooks/useAuth'
+import { useBusinessConfig } from '@/hooks/useBusinessConfig'
 import { computePnL, type PnLInputs } from '@/lib/pnl/formulas'
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -70,7 +71,7 @@ function emptyForm(): FormState {
     'mantenimiento','impuestos','tarjetas','app_dely','gs_bancarios',
     'regalias_pct',
   ]
-  for (const k of keys) obj[k] = k === 'regalias_pct' ? '5' : ''
+  for (const k of keys) obj[k] = ''
   return obj
 }
 
@@ -227,6 +228,10 @@ export default function PnlPage() {
 
   const [periodo,  setPeriodo]  = useState('')
   const [form,     setForm]     = useState<FormState>(emptyForm)
+  const { config, status: configStatus } = useBusinessConfig(locationId)
+  /** Lo que escribió la persona; null = las del local. */
+  const [regaliasEdit, setRegaliasEdit] = useState<string | null>(null)
+  const regalias = regaliasEdit ?? String(config.regalias_pct?.value ?? '')
   const [status,   setStatus]   = useState<Status>('idle')
   const [errorMsg, setErrorMsg] = useState('')
   const [savedPeriodo, setSavedPeriodo] = useState('')
@@ -234,10 +239,12 @@ export default function PnlPage() {
   const set = (key: keyof PnLInputs) => (v: string) =>
     setForm(f => ({ ...f, [key]: v }))
 
-  const parsed  = useMemo(() => parseForm(form), [form])
+  const parsed  = useMemo(() => parseForm({ ...form, regalias_pct: regalias }), [form, regalias])
   const computed = useMemo(() => computePnL(parsed), [parsed])
 
   const canSave = periodo !== '' && !!locationId && parsed.ventas_salon > 0 && status !== 'syncing'
+    // Sin saber las del local, guardar en 0 daría una ganancia de más.
+    && (configStatus === 'ready' || !!regaliasEdit)
 
   async function handleSave() {
     if (!canSave) return
@@ -264,6 +271,7 @@ export default function PnlPage() {
 
   function handleReset() {
     setForm(emptyForm())
+    setRegaliasEdit(null)
     setPeriodo('')
     setStatus('idle')
     setErrorMsg('')
@@ -372,7 +380,8 @@ export default function PnlPage() {
           <CardShell accent={AMBER}>
             <SectionTitle>Regalías</SectionTitle>
             <div style={{ maxWidth: 200 }}>
-              <NumInput label="% Regalías" value={form.regalias_pct} onChange={set('regalias_pct')} disabled={isBusy} />
+              <NumInput label="% Regalías" value={regalias} onChange={setRegaliasEdit} disabled={isBusy} />
+              {configStatus === 'error' && <p role="alert" style={{ color: AMBER, fontSize: '0.75rem', marginTop: 6 }}>No se pudieron cargar las regalías de este local. Escribilas, aunque sean 0.</p>}
             </div>
           </CardShell>
 

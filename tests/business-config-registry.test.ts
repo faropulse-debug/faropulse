@@ -17,17 +17,16 @@ import { WRITE_ROLES }          from '@/lib/authz'
  * antemano cuáles son las claves "correctas".
  */
 
-const MIGRATION_PATH = path.resolve(
-  process.cwd(),
-  'supabase/migrations/20260826000001_location_business_config.sql',
-)
+// La tabla y los roles, y la última versión del CHECK.
+const TABLE_MIGRATION = '20260826000001_location_business_config.sql'
+const CHECK_MIGRATION = '20261231000019_cliente_nuevo_sin_datos_ajenos.sql'
 
-function readMigration(): string {
+function readMigration(name = CHECK_MIGRATION): string {
   // Normalizado a LF: en checkouts de Windows este archivo puede tener CRLF,
   // y las regex de abajo usan \n literal para anclar el fin del CHECK. Sin
   // esto, el \r sobrante corre el match y el test da falso rojo en Windows
   // aunque el contenido sea idéntico (ver PR #58 y #62).
-  return fs.readFileSync(MIGRATION_PATH, 'utf8').replace(/\r\n/g, '\n')
+  return fs.readFileSync(path.resolve(process.cwd(), 'supabase/migrations', name), 'utf8').replace(/\r\n/g, '\n')
 }
 
 function extractKeyUnitPairsFromCheck(sql: string): Array<{ key: string; unit: string }> {
@@ -35,7 +34,7 @@ function extractKeyUnitPairsFromCheck(sql: string): Array<{ key: string; unit: s
   // unit = ...) para que la regex de abajo lo encuentre — de ahí el `\))`
   // (lazy hasta un paréntesis inclusive), no un `\)` suelto fuera del grupo,
   // que dejaría el último tuple sin su paréntesis de cierre en `body`.
-  const match = sql.match(/location_business_config_key_unit_check CHECK \(([\s\S]*?\))\n  \),/)
+  const match = sql.match(/location_business_config_key_unit_check CHECK \(([\s\S]*?\))\n  \);/)
   if (!match) throw new Error('No se encontró location_business_config_key_unit_check en la migración')
   const body = match[1]
   const pairs: Array<{ key: string; unit: string }> = []
@@ -88,7 +87,7 @@ describe('business config: registro TS vs CHECK de la migración', () => {
   })
 
   it('el conjunto de roles de user_has_write_role (SQL) coincide con WRITE_ROLES (lib/authz.ts)', () => {
-    const sql = readMigration()
+    const sql = readMigration(TABLE_MIGRATION)
     const sqlRoles = extractWriteRolesFromSql(sql).sort()
     const tsRoles  = [...WRITE_ROLES].sort()
     expect(sqlRoles).toEqual(tsRoles)

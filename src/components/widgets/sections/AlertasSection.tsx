@@ -1,15 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState }   from 'react'
+import { useMemo }                       from 'react'
 import { SectionLabel }                  from '@/components/dashboard/SectionLabel'
 import { fmtPct, fmtMillones } from '@/lib/format'
-import {
-  toBusinessConfigLookup,
-  type BusinessConfigLookup,
-  type BusinessConfigRow,
-} from '@/lib/business-config'
-import { logger }                        from '@/lib/logger'
-import { getSupabase }                   from '@/lib/supabase'
+import { type BusinessConfigLookup } from '@/lib/business-config'
+import { useBusinessConfig, type ConfigLoadStatus } from '@/hooks/useBusinessConfig'
 import { useDashboardDataCtx }           from '@/providers/DashboardDataProvider'
 import { type VentaDiaSemana }           from '@/src/lib/dia-semana-helpers'
 
@@ -27,16 +22,6 @@ interface Insight {
   body:   string
   action: string
 }
-
-type ConfigLoadStatus = 'loading' | 'ready' | 'error'
-
-interface BusinessConfigState {
-  locationId: string
-  lookup:     BusinessConfigLookup
-  status:     ConfigLoadStatus
-}
-
-const EMPTY_BUSINESS_CONFIG: BusinessConfigLookup = {}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -472,52 +457,11 @@ interface Props { locationId: string }
 
 export function AlertasSection({ locationId }: Props) {
   const { data, isLoading, isRefreshing } = useDashboardDataCtx()
-  const [configState, setConfigState] = useState<BusinessConfigState>({
-    locationId,
-    lookup: EMPTY_BUSINESS_CONFIG,
-    status: 'loading',
-  })
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadBusinessConfig() {
-      const { data: rows, error } = await getSupabase().rpc('get_location_business_config', {
-        p_location_id: locationId,
-      })
-
-      if (cancelled) return
-
-      if (error) {
-        logger.error('[AlertasSection] get_location_business_config failed:', error.message)
-        setConfigState({ locationId, lookup: EMPTY_BUSINESS_CONFIG, status: 'error' })
-        return
-      }
-
-      setConfigState({
-        locationId,
-        lookup: toBusinessConfigLookup((rows ?? []) as BusinessConfigRow[]),
-        status: 'ready',
-      })
-    }
-
-    loadBusinessConfig().catch((error: unknown) => {
-      if (cancelled) return
-      logger.error(
-        '[AlertasSection] get_location_business_config unexpected error:',
-        error instanceof Error ? error.message : String(error),
-      )
-      setConfigState({ locationId, lookup: EMPTY_BUSINESS_CONFIG, status: 'error' })
-    })
-
-    return () => { cancelled = true }
-  }, [locationId])
+  const { config: businessConfig, status: configStatus } = useBusinessConfig(locationId)
 
   const financial = useMemo(() => data?.financialResults  ?? [], [data?.financialResults])
   const diaSemana = useMemo(() => data?.ventasPorDiaSemana ?? [], [data?.ventasPorDiaSemana])
 
-  const businessConfig = configState.locationId === locationId ? configState.lookup : EMPTY_BUSINESS_CONFIG
-  const configStatus = configState.locationId === locationId ? configState.status : 'loading'
   const pivot    = useMemo(() => buildPivot(financial), [financial])
   const insights = useMemo(
     () => computeInsights(pivot, diaSemana, businessConfig, configStatus),
