@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { AddOwner, LocationOwners, type OwnerRow } from '@/components/plataforma/ClientOwners'
 import { InvitationLink, type Link } from '@/components/plataforma/InvitationLink'
 import { NewClient } from '@/components/plataforma/NewClient'
 import { PendingOwner, type PendingOwnerRow } from '@/components/plataforma/PendingOwner'
@@ -29,6 +30,7 @@ const day = (value: string | null) => value
 export function ClientStatus({ db }: { db: PlatformClient }) {
   const [rows, setRows] = useState<ClientRow[] | 'cargando' | 'error'>('cargando')
   const [pending, setPending] = useState<PendingOwnerRow[]>([])
+  const [owners, setOwners] = useState<OwnerRow[]>([])
   /** Un solo enlace en pantalla, el último: al generar otro, el anterior pudo dejar de servir. */
   const [link, setLink] = useState<Link | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -37,10 +39,13 @@ export function ClientStatus({ db }: { db: PlatformClient }) {
     let cancelled = false
     async function load() {
       try {
-        const [status, owners] = await Promise.all([db.rpc('platform_client_status'), db.rpc('platform_pending_owners')])
+        const [status, waiting, current] = await Promise.all([
+          db.rpc('platform_client_status'), db.rpc('platform_pending_owners'), db.rpc('platform_owners'),
+        ])
         if (cancelled) return
-        if (status.error || owners.error || !status.data) { setRows('error'); return }
-        setPending(owners.data as PendingOwnerRow[])
+        if (status.error || waiting.error || current.error || !status.data) { setRows('error'); return }
+        setPending(waiting.data as PendingOwnerRow[])
+        setOwners(current.data as OwnerRow[])
         setRows(status.data as ClientRow[])
       } catch {
         if (!cancelled) setRows('error')
@@ -82,10 +87,12 @@ export function ClientStatus({ db }: { db: PlatformClient }) {
                       <Fact label="Configurado" value={row.configurado ? 'Sí' : 'No'} />
                       <Fact label="Problemas de ingreso, 7 días" value={String(Number(row.sin_acceso_7d) + Number(row.errores_sesion_7d))} />
                     </dl>
+                    <LocationOwners db={db} place={row.local ?? ''} owners={owners.filter(o => o.location_id === row.location_id)} onChanged={reload} />
                   </li>
                 ))}
               </ul>
             )}
+            {client[0].location_id !== null && <AddOwner db={db} orgId={client[0].org_id} places={client.map(r => ({ id: r.location_id!, name: r.local ?? '' }))} onLink={setLink} onChanged={reload} />}
           </li>
         ))}
       </ul>
